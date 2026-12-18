@@ -1,0 +1,12 @@
+{
+  ".url": {
+    "com.homegallery.launcher": {
+      "type": "url",
+      "icon": "images/icon_{0}.png",
+      "title": "Home Gallery",
+      "desc": "Open Home Gallery",
+      "url": "https://gallery.example.net",
+      "allUsers": true
+    }
+  }
+}

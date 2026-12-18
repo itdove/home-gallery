@@ -1,0 +1,97 @@
+#!/bin/sh
+set -eu
+umask 077
+
+fail() {
+    if [ -n "${SYNOPKG_TEMP_LOGFILE:-}" ]; then
+        printf '%s\n' "$1" >> "$SYNOPKG_TEMP_LOGFILE"
+    else
+        printf '%s\n' "$1" >&2
+    fi
+    exit 1
+}
+
+pkgdest="${SYNOPKG_PKGDEST:-/var/packages/homegallery/target}"
+pkgvar="${SYNOPKG_PKGVAR:-/var/packages/homegallery/var}"
+config_file="${pkgvar}/config.json"
+ui_config="${pkgdest}/ui/config"
+app_binary="${pkgdest}/bin/home-gallery"
+
+get_dsm_port() {
+    key="$1"
+    default="$2"
+    config="/etc.defaults/synoinfo.conf"
+    value=""
+    if command -v synogetkeyvalue >/dev/null 2>&1; then
+        value="$(synogetkeyvalue "$config" "$key" 2>/dev/null | tr -d '"[:space:]' || true)"
+    fi
+    if [ -z "$value" ] && [ -r "$config" ]; then
+        value="$(awk -F= -v key="$key" '$1 == key { print $2; exit }' "$config" 2>/dev/null |
+            tr -d '"[:space:]' || true)"
+    fi
+    case "$value" in
+        ""|*[!0-9]*) value="$default" ;;
+    esac
+    if [ "$value" -lt 1024 ] || [ "$value" -gt 65535 ]; then
+        value="$default"
+    fi
+    printf '%s' "$value"
+}
+
+mkdir -p "$pkgvar"
+
+case "${SYNOPKG_PKG_STATUS:-INSTALL}" in
+    INSTALL)
+        gallery_authority="${wizard_home_gallery_url#https://}"
+        gallery_host="${gallery_authority%%:*}"
+        [ -n "$gallery_host" ] || fail "Could not determine the Home Gallery hostname."
+        dsm_https_port="$(get_dsm_port httpsport 5001)"
+        if ! \
+            HOME_GALLERY_CONFIG_FILE="$config_file" \
+            HOME_GALLERY_DSM_UI_CONFIG="$ui_config" \
+            HOME_GALLERY_LAUNCH_URL="${wizard_home_gallery_url:-}" \
+            HOME_GALLERY_BIND_ADDRESS="${wizard_bind_address:-127.0.0.1}" \
+            PORT="${wizard_port:-3081}" \
+            SYNOLOGY_URL="https://${gallery_host}:${dsm_https_port}" \
+            SYNOLOGY_API_URL="" \
+            SYNOLOGY_API_PREFIX=/webapi \
+            SYNOLOGY_VERIFY_TLS=true \
+            AUTH_MODE=dsm \
+            "$app_binary" --write-package-config > "${pkgvar}/install.log" 2>&1
+        then
+            fail "Could not save Home Gallery settings. Check the installer values and retry."
+        fi
+        ;;
+    UPGRADE)
+        [ -f "$config_file" ] || fail "Existing Home Gallery package settings were not found."
+        if [ -n "${wizard_home_gallery_url:-}" ]; then
+            gallery_authority="${wizard_home_gallery_url#https://}"
+            gallery_host="${gallery_authority%%:*}"
+            [ -n "$gallery_host" ] || fail "Could not determine the Home Gallery hostname."
+            dsm_https_port="$(get_dsm_port httpsport 5001)"
+            if ! \
+                HOME_GALLERY_CONFIG_FILE="$config_file" \
+                HOME_GALLERY_DSM_UI_CONFIG="$ui_config" \
+                HOME_GALLERY_LAUNCH_URL="$wizard_home_gallery_url" \
+                SYNOLOGY_URL="https://${gallery_host}:${dsm_https_port}" \
+                SYNOLOGY_API_URL="" \
+                AUTH_MODE=dsm \
+                "$app_binary" --write-package-config > "${pkgvar}/install.log" 2>&1
+            then
+                fail "Could not update Home Gallery's address during upgrade."
+            fi
+        else
+            if ! \
+                HOME_GALLERY_CONFIG_FILE="$config_file" \
+                HOME_GALLERY_DSM_UI_CONFIG="$ui_config" \
+                SYNOLOGY_API_URL="" \
+                AUTH_MODE=dsm \
+                "$app_binary" --write-package-config > "${pkgvar}/install.log" 2>&1
+            then
+                fail "Could not restore Home Gallery settings during upgrade."
+            fi
+        fi
+        ;;
+esac
+
+exit 0

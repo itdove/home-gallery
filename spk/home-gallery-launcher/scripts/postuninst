@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+
+if [ "${SYNOPKG_PKG_STATUS:-}" = "UNINSTALL" ]; then
+    state_dir="${SYNOPKG_PKGVAR:-/var/packages/${SYNOPKG_PKGNAME:-homegallerylauncher}/var}"
+    rm -f "${state_dir}/launcher_started"
+fi
+
+exit 0

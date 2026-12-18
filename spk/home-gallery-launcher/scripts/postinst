@@ -1,0 +1,46 @@
+#!/bin/sh
+set -eu
+
+fail() {
+    if [ -n "${SYNOPKG_TEMP_LOGFILE:-}" ]; then
+        printf '%s\n' "$1" >> "$SYNOPKG_TEMP_LOGFILE"
+    else
+        printf '%s\n' "$1" >&2
+    fi
+    exit 1
+}
+
+url_file="${SYNOPKG_PKGVAR:-/var/packages/${SYNOPKG_PKGNAME:-homegallerylauncher}/var}/gallery_url"
+config_file="${SYNOPKG_PKGDEST:?SYNOPKG_PKGDEST is not set}/ui/config"
+
+if [ -n "${wizard_gallery_url:-}" ]; then
+    gallery_url=$wizard_gallery_url
+elif [ -f "$url_file" ]; then
+    gallery_url=$(cat "$url_file")
+else
+    fail "Home Gallery URL is missing. Reinstall the launcher and enter its HTTPS URL."
+fi
+
+if ! printf '%s' "$gallery_url" | grep -Eq '^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~:/?#@!$&()*+,;=%-]*)?$'; then
+    fail "Invalid Home Gallery URL. Enter an HTTPS URL using a hostname, optional port, and optional path."
+fi
+
+mkdir -p "$(dirname "$url_file")"
+printf '%s\n' "$gallery_url" > "$url_file"
+
+cat > "$config_file" <<EOF
+{
+  ".url": {
+    "com.homegallery.launcher": {
+      "type": "url",
+      "icon": "images/icon_{0}.png",
+      "title": "Home Gallery",
+      "desc": "Open Home Gallery",
+      "url": "$gallery_url",
+      "allUsers": true
+    }
+  }
+}
+EOF
+
+exit 0

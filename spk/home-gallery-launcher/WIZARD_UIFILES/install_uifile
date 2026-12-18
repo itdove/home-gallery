@@ -1,0 +1,25 @@
+[
+  {
+    "step_title": "Home Gallery connection",
+    "items": [
+      {
+        "desc": "Enter the HTTPS address configured for Home Gallery. The launcher adds a shortcut to the DSM desktop; it does not install or start the Home Gallery service.",
+        "type": "textfield",
+        "subitems": [
+          {
+            "key": "wizard_gallery_url",
+            "desc": "Home Gallery URL",
+            "defaultValue": "https://",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^https:\\/\\/[A-Za-z0-9.-]+(:[0-9]{1,5})?(\\/[A-Za-z0-9._~:\\/?#@!$&()*+,;=%-]*)?$/",
+                "errorText": "Enter an HTTPS URL, for example https://gallery.example.net"
+              }
+            }
+          }
+        ]
+      }
+    ]
+  }
+]

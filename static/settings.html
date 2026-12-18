@@ -1,0 +1,610 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="theme-color" content="#101318">
+  <title>Settings · Home Gallery</title>
+  <style>
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    html, body { min-height: 100%; margin: 0; background: #101318; color: #f5f6f7; font-family: Arial, Helvetica, sans-serif; }
+    body { padding: 1px 0 4rem; }
+    main { width: min(760px, 92vw); margin: 5vh auto; padding: 2rem; border: 1px solid #353b44; border-radius: 14px; background: #191d23; }
+    h1 { margin-top: 0; font-size: clamp(1.5rem, 4vw, 2.2rem); }
+    h2 { margin: 2rem 0 .5rem; font-size: 1.25rem; }
+    p { color: #b9c2cc; line-height: 1.5; }
+    label { display: block; margin: 0 0 .45rem; color: #cbd4de; }
+    select, input, button { min-height: 3rem; border-radius: 8px; font: inherit; }
+    select, input { width: 100%; padding: .65rem; color: #fff; background: #101318; border: 1px solid #596573; }
+    button { margin-top: 1.2rem; padding: .65rem 1.2rem; color: #101318; background: #9cc7f4; border: 0; font-weight: 700; cursor: pointer; }
+    button:disabled { opacity: .55; cursor: wait; }
+    .close-settings { position: fixed; z-index: 5; top: 1rem; right: 1rem; width: 3rem; height: 3rem; display: flex; align-items: center; justify-content: center; border: 1px solid #596573; border-radius: 50%; background: #303b48; color: #fff; font-size: 2rem; line-height: 1; text-decoration: none; }
+    .close-settings:hover, .close-settings:focus { background: #405d7a; outline: 3px solid #9cc7f4; outline-offset: 2px; }
+    #album-status, #settings-status { min-height: 1.5rem; margin-top: 1rem; color: #b9c2cc; }
+    #album-status.error, #settings-status.error { color: #ffb7b2; }
+    #directory-status { min-height: 1.5rem; margin-top: 1rem; color: #b9c2cc; }
+    #directory-status.error { color: #ffb7b2; }
+    .source-choice { display: flex; flex-wrap: wrap; gap: 1rem; margin: 1rem 0; }
+    .source-choice label { display: flex; align-items: center; gap: .5rem; margin: 0; cursor: pointer; }
+    .source-choice input { width: 1.2rem; height: 1.2rem; min-height: 0; accent-color: #9cc7f4; }
+    .directory-selection { margin: 1rem 0 .6rem; padding: .9rem 1rem; border: 1px solid #3d4854; border-radius: 10px; background: #12161b; }
+    .directory-selection strong { display: block; margin-bottom: .35rem; color: #aebdcb; font-size: .9rem; }
+    #selected-folder-label { overflow-wrap: anywhere; }
+    .folder-breadcrumbs { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; margin: .7rem 0; }
+    .folder-breadcrumbs button, .folder-entry { min-height: 2.5rem; margin: 0; padding: .45rem .75rem; color: #dce8f4; background: #303b48; }
+    .folder-list { display: grid; flex: 1 1 auto; gap: .45rem; min-height: 8rem; overflow-y: auto; margin: .5rem 0; padding: 0; list-style: none; }
+    .folder-list li { margin: 0; }
+    .folder-entry { width: 100%; text-align: left; }
+    .file-entry { display: flex; align-items: center; gap: .65rem; min-height: 2.5rem; padding: .4rem .75rem; overflow-wrap: anywhere; color: #c9d3de; border: 1px solid #323a44; border-radius: 8px; background: #12161b; }
+    .file-entry-icon { flex: 0 0 auto; }
+    .folder-browser-toolbar { display: flex; justify-content: flex-start; }
+    #folder-up { min-height: 2.5rem; margin: .1rem 0; padding: .4rem .75rem; color: #dce8f4; background: #303b48; }
+    .folder-browser { width: min(640px, calc(100vw - 2rem)); max-width: none; height: min(760px, calc(100vh - 2rem)); max-height: min(760px, calc(100vh - 2rem)); margin: auto; padding: 0; overflow: hidden; border: 1px solid #596573; border-radius: 14px; background: #191d23; color: #f5f6f7; box-shadow: 0 18px 60px rgba(0, 0, 0, .55); }
+    .folder-browser::backdrop { background: rgba(0, 0, 0, .72); backdrop-filter: blur(3px); }
+    .folder-dialog-content { display: flex; flex-direction: column; height: 100%; max-height: min(760px, calc(100vh - 2rem)); padding: 1.25rem; }
+    .folder-dialog-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; }
+    .folder-dialog-heading h2 { margin: .1rem 0 .25rem; }
+    .folder-dialog-heading p { margin: 0; }
+    #folder-dialog-close { flex: 0 0 auto; width: 2.8rem; min-height: 2.8rem; margin: 0; padding: 0; border: 1px solid #596573; border-radius: 50%; background: #303b48; color: #fff; font-size: 1.7rem; line-height: 1; }
+    #folder-browser-status { min-height: 1.5rem; margin: .25rem 0; color: #b9c2cc; }
+    #folder-browser-status.error { color: #ffb7b2; }
+    .folder-dialog-actions { display: flex; justify-content: flex-end; gap: .6rem; padding-top: .5rem; border-top: 1px solid #353b44; }
+    .folder-dialog-actions button { margin: .5rem 0 0; }
+    @media (max-width: 560px) {
+      .folder-dialog-content { max-height: calc(100vh - 2rem); padding: 1rem; }
+      .folder-dialog-actions { position: sticky; bottom: 0; }
+    }
+    .hint { font-size: .92rem; }
+    .field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin-top: 1.2rem; }
+    .field small { display: block; margin-top: .35rem; color: #98a5b2; }
+    .checkbox-field { grid-column: 1 / -1; }
+    .checkbox-field label { display: flex; align-items: center; gap: .65rem; margin: 0; cursor: pointer; }
+    .checkbox-field input { width: 1.35rem; height: 1.35rem; min-height: 0; margin: 0; accent-color: #9cc7f4; }
+    .search-row { display: flex; gap: .6rem; align-items: stretch; }
+    .search-row button { flex: 0 0 auto; margin: 0; }
+    #city-results { margin-top: .6rem; }
+    .secondary-button { margin-left: .5rem; color: #dce8f4; background: #303b48; }
+    .auth-controls { margin-top: 1.5rem; }
+    .auth-controls button { margin-top: 0; }
+    #city-status { min-height: 1.4rem; margin-top: .5rem; color: #b9c2cc; }
+    #city-status.error { color: #ffb7b2; }
+    @media (max-width: 560px) { main { padding: 1.2rem; } .field-grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <a class="close-settings" href="/" aria-label="Close settings and return to photos" title="Return to photos">×</a>
+  <main>
+    <h1>Home Gallery settings</h1>
+    __HOME_GALLERY_AUTH_CONTROLS__
+    <h2>Weather and slideshow</h2>
+    <p>Configure weather, slideshow, and news. Changes are saved automatically. If you do not choose a city, the app uses the saved tablet GPS location and OpenStreetMap to find a nearby place.</p>
+    <div class="field-grid">
+      <div class="field"><label for="WEATHER_LATITUDE">Weather latitude</label><input id="WEATHER_LATITUDE" type="number" min="-90" max="90" step="any" placeholder="Leave blank to use city or GPS"></div>
+      <div class="field"><label for="WEATHER_LONGITUDE">Weather longitude</label><input id="WEATHER_LONGITUDE" type="number" min="-180" max="180" step="any" placeholder="Leave blank to use city or GPS"></div>
+      <div class="field" style="grid-column:1/-1">
+        <label for="city-query">City selection (optional)</label>
+        <div class="search-row">
+          <input id="city-query" type="search" maxlength="100" placeholder="Search for a city">
+          <button id="search-city" type="button">Search</button>
+        </div>
+        <select id="city-results" disabled><option value="">Search for a city above</option></select>
+        <button id="clear-city" class="secondary-button" type="button">Clear city</button>
+        <div id="city-status" role="status" aria-live="polite"></div>
+        <small>Location priority: latitude/longitude, selected city, then saved/tablet GPS. Clear the coordinate fields to use your selected city; clear both coordinates and city to use GPS. Selecting or clearing a city saves the current settings immediately. City search: <a href="https://open-meteo.com/en/docs/geocoding-api" target="_blank" rel="noopener noreferrer">Open-Meteo</a> / <a href="https://www.geonames.org/" target="_blank" rel="noopener noreferrer">GeoNames</a>.</small>
+      </div>
+      <div class="field"><label for="WEATHER_LOCATION_LABEL">Location label</label><input id="WEATHER_LOCATION_LABEL" type="text" maxlength="80"></div>
+      <div class="field"><label for="WEATHER_TIMEZONE">Weather timezone</label><input id="WEATHER_TIMEZONE" type="search" list="timezone-options" placeholder="Search or type a timezone"><datalist id="timezone-options"></datalist><small>Search by region or choose an IANA timezone, such as America/New_York.</small></div>
+      <div class="field" style="grid-column:1/-1"><label for="WEATHER_PAGE_URL">Custom weather page (optional)</label><input id="WEATHER_PAGE_URL" type="url" maxlength="2048" placeholder="Leave blank to use the built-in 7-day forecast"><small>When set, the weather icon opens this page in a new browser tab. Leave blank to use the built-in forecast.</small></div>
+      <div class="field" style="grid-column:1/-1"><label for="NEWS_PAGE_URL">Today's news URL</label><input id="NEWS_PAGE_URL" type="url" maxlength="2048" placeholder="https://www.reuters.com/world/"><small>The newspaper icon opens this page in a new browser tab. Leave blank to hide the icon.</small></div>
+      <div class="field"><label for="PHOTO_ROTATE_SECONDS">Photo rotation (seconds)</label><input id="PHOTO_ROTATE_SECONDS" type="number" min="5" max="86400" step="1"></div>
+       <div class="field checkbox-field"><label for="PHOTO_SHUFFLE"><input id="PHOTO_SHUFFLE" type="checkbox"> Shuffle photos</label><small>When enabled, photos appear in a randomized order without repeating until the selected source has cycled through them.</small></div>
+      <div class="field"><label for="PHOTO_IDLE_SECONDS">Hide photo controls after idle (seconds)</label><input id="PHOTO_IDLE_SECONDS" type="number" min="5" max="86400" step="1"><small>After this long without interaction, controls hide and the photo expands to fill the screen. Touch or interact with the screen to show controls again.</small></div>
+      <div class="field"><label for="WEATHER_ON_DEMAND_SECONDS">Weather display time (seconds)</label><input id="WEATHER_ON_DEMAND_SECONDS" type="number" min="5" max="86400" step="1"></div>
+      <div class="field"><label for="PHOTO_REFRESH_SECONDS">Photo list refresh (seconds)</label><input id="PHOTO_REFRESH_SECONDS" type="number" min="60" max="86400" step="1"></div>
+      <div class="field"><label for="WEATHER_REFRESH_SECONDS">Weather data refresh (seconds)</label><input id="WEATHER_REFRESH_SECONDS" type="number" min="60" max="86400" step="1"></div>
+    </div>
+    <button id="reset-device-settings" class="secondary-button" type="button">Reset this device to defaults</button>
+    <div id="settings-status" role="status" aria-live="polite">Settings save automatically when changed.</div>
+    <p class="hint">Settings, selected photo source, and saved weather location are stored separately for this browser. Resetting affects only this device.</p>
+
+    <h2>Slideshow source</h2>
+    <p id="source-description">Choose an album visible to the dedicated Synology Photos account. The gallery will use photos from this album.</p>
+    <div id="source-choice" class="source-choice" hidden>
+      <label><input type="radio" name="source-type" value="album" checked> Album</label>
+      <label><input type="radio" name="source-type" value="folder"> Directory</label>
+    </div>
+    <div id="album-source">
+    <label for="album">Available albums</label>
+    <select id="album" disabled><option>Loading albums…</option></select>
+    <div id="album-status" role="status" aria-live="polite"></div>
+    <p class="hint">In Docker mode, share a missing album privately with the Home Gallery account or grant it access to the personal album.</p>
+    </div>
+      <div id="directory-source" hidden>
+      <p>Browse shared folders available to your signed-in DSM user. Supported image files in the selected directory and its subdirectories are shown in the slideshow.</p>
+      <div class="directory-selection" aria-live="polite">
+        <strong>Current slideshow directory</strong>
+        <div id="selected-folder-label">Personal Photos</div>
+      </div>
+      <button id="open-folder-browser" type="button">Browse directories…</button>
+      <div id="directory-status" role="status" aria-live="polite"></div>
+    </div>
+  </main>
+  <dialog id="folder-browser" class="folder-browser" aria-labelledby="folder-browser-title">
+    <div class="folder-dialog-content">
+      <div class="folder-dialog-heading">
+        <div>
+          <h2 id="folder-browser-title">Browse directories</h2>
+          <p>Browse DSM shared folders and view browser-supported images. Access follows your DSM account permissions.</p>
+        </div>
+        <button id="folder-dialog-close" type="button" aria-label="Close directory browser">×</button>
+      </div>
+      <nav id="folder-breadcrumbs" class="folder-breadcrumbs" aria-label="Directory path"></nav>
+      <div class="folder-browser-toolbar">
+        <button id="folder-up" type="button" disabled>↑ Up one level</button>
+      </div>
+      <div id="folder-browser-status" role="status" aria-live="polite"></div>
+      <ul id="folder-list" class="folder-list" aria-label="Available directories"></ul>
+      <div class="folder-dialog-actions">
+        <button id="folder-dialog-cancel" class="secondary-button" type="button">Cancel</button>
+        <button id="use-folder" type="button">Use this directory</button>
+      </div>
+    </div>
+  </dialog>
+  <script>
+    (function () {
+      var select = document.getElementById('album');
+      var albumStatus = document.getElementById('album-status');
+      var sourceChoice = document.getElementById('source-choice');
+      var albumSource = document.getElementById('album-source');
+      var directorySource = document.getElementById('directory-source');
+      var sourceDescription = document.getElementById('source-description');
+      var folderBrowser = document.getElementById('folder-browser');
+      var openFolderBrowser = document.getElementById('open-folder-browser');
+      var folderDialogClose = document.getElementById('folder-dialog-close');
+      var folderDialogCancel = document.getElementById('folder-dialog-cancel');
+      var folderBreadcrumbs = document.getElementById('folder-breadcrumbs');
+      var folderUp = document.getElementById('folder-up');
+      var folderList = document.getElementById('folder-list');
+      var folderBrowserStatus = document.getElementById('folder-browser-status');
+      var selectedFolderLabel = document.getElementById('selected-folder-label');
+      var useFolder = document.getElementById('use-folder');
+      var directoryStatus = document.getElementById('directory-status');
+      var browsePath = [{ path: '', name: 'Shared folders' }];
+      var folderLoadSerial = 0;
+      var selectedPhotoSource = null;
+      var resetDeviceSettings = document.getElementById('reset-device-settings');
+      var settingsStatus = document.getElementById('settings-status');
+      var cityQuery = document.getElementById('city-query');
+      var cityResults = document.getElementById('city-results');
+      var citySearch = document.getElementById('search-city');
+      var clearCity = document.getElementById('clear-city');
+      var cityStatus = document.getElementById('city-status');
+      var foundCities = [];
+      var selectedCity = null;
+      var settingsLoaded = false;
+      var settingsSaving = false;
+      var settingsSaveQueued = false;
+      var settingsSaveTimer = null;
+      citySearch.disabled = true;
+      clearCity.disabled = true;
+      function message(element, text, error) {
+        element.textContent = text || '';
+        element.className = error ? 'error' : '';
+      }
+      function call(method, url, data, done) {
+        var xhr = new XMLHttpRequest();
+        xhr.open(method, url, true);
+        xhr.timeout = 30000;
+        if (data) xhr.setRequestHeader('Content-Type', 'application/json');
+        xhr.onreadystatechange = function () {
+          if (xhr.readyState !== 4) return;
+          var result = null;
+          try { result = JSON.parse(xhr.responseText); } catch (e) {}
+          done(xhr.status >= 200 && xhr.status < 300 ? null : (result && result.error ? result.error : 'Request failed'), result);
+        };
+        xhr.ontimeout = function () { done('Request timed out'); };
+        xhr.onerror = function () { done('Network error'); };
+        xhr.send(data ? JSON.stringify(data) : null);
+      }
+      function showSource(type) {
+        var useDirectory = type === 'folder';
+        albumSource.hidden = useDirectory;
+        directorySource.hidden = !useDirectory;
+        Array.prototype.forEach.call(document.querySelectorAll('input[name="source-type"]'), function (radio) {
+          radio.checked = radio.value === (useDirectory ? 'folder' : 'album');
+        });
+      }
+      Array.prototype.forEach.call(document.querySelectorAll('input[name="source-type"]'), function (radio) {
+        radio.onchange = function () { if (radio.checked) showSource(radio.value); };
+      });
+      function renderFolderPath() {
+        folderBreadcrumbs.innerHTML = '';
+        browsePath.forEach(function (entry, index) {
+          if (index) {
+            var separator = document.createElement('span');
+            separator.textContent = '›';
+            folderBreadcrumbs.appendChild(separator);
+          }
+          var crumb = document.createElement('button');
+          crumb.type = 'button';
+          crumb.textContent = entry.name;
+          crumb.disabled = index === browsePath.length - 1;
+          crumb.onclick = function () {
+            browsePath = browsePath.slice(0, index + 1);
+            loadFolders();
+          };
+          folderBreadcrumbs.appendChild(crumb);
+        });
+        folderUp.disabled = browsePath.length <= 1;
+      }
+      function loadFolders() {
+        var current = browsePath[browsePath.length - 1];
+        var requestSerial = ++folderLoadSerial;
+        folderList.innerHTML = '';
+        renderFolderPath();
+        useFolder.disabled = !current.path;
+        message(folderBrowserStatus, 'Loading directories…');
+        call('GET', '/api/file-browser?path=' + encodeURIComponent(current.path), null, function (error, data) {
+          if (requestSerial !== folderLoadSerial) return;
+          if (error) {
+            message(folderBrowserStatus, String(error), true);
+            return;
+          }
+          var entries = data.entries || [];
+          var directoryCount = 0;
+          var imageCount = 0;
+          if (!entries.length) {
+            var empty = document.createElement('li');
+            empty.className = 'file-entry';
+            empty.textContent = current.path ? 'No subdirectories or supported images here.' : 'No shared folders are available to this account.';
+            folderList.appendChild(empty);
+          } else {
+            entries.forEach(function (entry) {
+              var item = document.createElement('li');
+              if (entry.is_dir) {
+                directoryCount += 1;
+                var button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'folder-entry';
+                button.textContent = '📁 ' + entry.name;
+                button.onclick = function () {
+                  browsePath.push({ path: entry.path, name: entry.name });
+                  loadFolders();
+                };
+                item.appendChild(button);
+              } else {
+                imageCount += 1;
+                var fileRow = document.createElement('div');
+                fileRow.className = 'file-entry';
+                var icon = document.createElement('span');
+                icon.className = 'file-entry-icon';
+                icon.setAttribute('aria-hidden', 'true');
+                icon.textContent = '🖼';
+                var filename = document.createElement('span');
+                filename.textContent = entry.name;
+                fileRow.appendChild(icon);
+                fileRow.appendChild(filename);
+                item.appendChild(fileRow);
+              }
+              folderList.appendChild(item);
+            });
+          }
+          useFolder.disabled = !current.path;
+          if (!current.path) {
+            message(folderBrowserStatus, directoryCount
+              ? directoryCount + ' shared folders available. Open one to browse its contents.'
+              : 'No shared folders are available to this DSM user.');
+          } else {
+            message(folderBrowserStatus,
+              directoryCount + ' subdirectories · ' + imageCount +
+              ' browser-supported images. Use this directory to include images in its subdirectories.');
+          }
+        });
+      }
+      folderUp.onclick = function () {
+        if (browsePath.length <= 1) return;
+        browsePath.pop();
+        loadFolders();
+      };
+      function fileStationBreadcrumbs(path) {
+        var crumbs = [{ path: '', name: 'Shared folders' }];
+        var accumulated = '';
+        String(path || '').split('/').filter(function (part) { return !!part; }).forEach(function (part) {
+          accumulated += '/' + part;
+          crumbs.push({ path: accumulated, name: part });
+        });
+        return crumbs;
+      }
+      function openDirectoryBrowser() {
+        browsePath = selectedPhotoSource && selectedPhotoSource.type === 'filesystem'
+          ? fileStationBreadcrumbs(selectedPhotoSource.path)
+          : [{ path: '', name: 'Shared folders' }];
+        if (!folderBrowser.open) folderBrowser.showModal();
+        loadFolders();
+        folderDialogClose.focus();
+      }
+      openFolderBrowser.onclick = openDirectoryBrowser;
+      folderDialogClose.onclick = function () { folderBrowser.close(); };
+      folderDialogCancel.onclick = function () { folderBrowser.close(); };
+      folderBrowser.onclick = function (event) {
+        if (event.target === folderBrowser) folderBrowser.close();
+      };
+      function updateSelectedFolderLabel() {
+        if (selectedPhotoSource && selectedPhotoSource.type === 'filesystem') {
+          selectedFolderLabel.textContent = selectedPhotoSource.path;
+        } else if (selectedPhotoSource && selectedPhotoSource.type === 'folder') {
+          selectedFolderLabel.textContent = (selectedPhotoSource.path || [])
+            .map(function (entry) { return entry.name; }).join(' / ');
+        } else {
+          selectedFolderLabel.textContent = 'Personal Photos';
+        }
+      }
+
+      function cityDescription(city) {
+        return [city.name, city.admin1, city.country].filter(function (part) { return !!part; }).join(', ');
+      }
+      function updateCityStatus() {
+        if (!selectedCity) {
+          message(cityStatus, 'No city selected. The saved/tablet GPS location will be used when coordinates are blank.');
+          return;
+        }
+        var coordinatesSet = document.getElementById('WEATHER_LATITUDE').value.trim() ||
+          document.getElementById('WEATHER_LONGITUDE').value.trim();
+        message(cityStatus, 'Selected: ' + cityDescription(selectedCity) +
+          (coordinatesSet ? '. Coordinates currently take priority; clear both coordinate fields to use this city.' : '. This city will be used unless coordinates are entered.'));
+      }
+      function setCityOptions(cities) {
+        cityResults.innerHTML = '';
+        foundCities = cities || [];
+        cityResults.appendChild(new Option(foundCities.length ? 'Choose a city…' : 'No cities found', ''));
+        if (!foundCities.length) {
+          cityResults.disabled = true;
+          return;
+        }
+        foundCities.forEach(function (city, index) {
+          cityResults.appendChild(new Option(cityDescription(city), String(index)));
+        });
+        cityResults.disabled = false;
+        cityResults.value = '';
+      }
+      function searchCities() {
+        var query = cityQuery.value.trim();
+        if (query.length < 2) {
+          message(cityStatus, 'Enter at least two characters to search.', true);
+          return;
+        }
+        citySearch.disabled = true;
+        message(cityStatus, 'Searching cities…');
+        call('GET', '/api/cities?q=' + encodeURIComponent(query), null, function (error, data) {
+          citySearch.disabled = false;
+          if (error) {
+            message(cityStatus, String(error), true);
+            setCityOptions([]);
+            return;
+          }
+          setCityOptions(data.cities || []);
+          if (foundCities.length) {
+            message(cityStatus, foundCities.length + ' matching cities found. Choose a city to save it automatically.');
+          } else {
+            message(cityStatus, 'No matching cities found. Try a nearby city or a longer search.');
+          }
+        });
+      }
+      citySearch.onclick = searchCities;
+      cityQuery.onkeydown = function (event) {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          searchCities();
+        }
+      };
+      cityResults.onchange = function () {
+        if (cityResults.value === '') return;
+        var index = Number(cityResults.value);
+        if (!foundCities[index]) return;
+        selectedCity = foundCities[index];
+        if (selectedCity.timezone) document.getElementById('WEATHER_TIMEZONE').value = selectedCity.timezone;
+        updateCityStatus();
+        saveSettingsConfig();
+      };
+      clearCity.onclick = function () {
+        selectedCity = null;
+        cityResults.value = '';
+        updateCityStatus();
+        saveSettingsConfig();
+      };
+      document.getElementById('WEATHER_LATITUDE').oninput = updateCityStatus;
+      document.getElementById('WEATHER_LONGITUDE').oninput = updateCityStatus;
+
+      var settingNames = [
+        'WEATHER_LATITUDE', 'WEATHER_LONGITUDE', 'WEATHER_LOCATION_LABEL', 'WEATHER_TIMEZONE', 'WEATHER_PAGE_URL', 'NEWS_PAGE_URL',
+        'PHOTO_ROTATE_SECONDS', 'PHOTO_SHUFFLE', 'PHOTO_IDLE_SECONDS', 'WEATHER_ON_DEMAND_SECONDS', 'PHOTO_REFRESH_SECONDS',
+        'WEATHER_REFRESH_SECONDS'
+      ];
+      function collectSettings() {
+        var values = {};
+        settingNames.forEach(function (name) {
+          var input = document.getElementById(name);
+          values[name] = name === 'PHOTO_SHUFFLE' ? input.checked : input.value;
+        });
+        values.WEATHER_CITY = selectedCity;
+        return values;
+      }
+      function coordinatesAreComplete() {
+        var latitude = document.getElementById('WEATHER_LATITUDE').value.trim();
+        var longitude = document.getElementById('WEATHER_LONGITUDE').value.trim();
+        return !!latitude === !!longitude;
+      }
+      function scheduleSettingsSave() {
+        if (!settingsLoaded) return;
+        if (!coordinatesAreComplete()) {
+          message(settingsStatus, 'Enter both weather coordinates, or clear both, to save.');
+          return;
+        }
+        if (settingsSaveTimer) window.clearTimeout(settingsSaveTimer);
+        message(settingsStatus, 'Saving changes…');
+        settingsSaveTimer = window.setTimeout(function () {
+          settingsSaveTimer = null;
+          saveSettingsConfig();
+        }, 500);
+      }
+      settingNames.forEach(function (name) {
+        var input = document.getElementById(name);
+        input.addEventListener('input', scheduleSettingsSave);
+        input.addEventListener('change', saveSettingsConfig);
+      });
+      call('GET', '/api/settings', null, function (error, data) {
+        if (error) { message(settingsStatus, String(error), true); return; }
+        settingNames.forEach(function (name) {
+          var input = document.getElementById(name);
+          if (name === 'PHOTO_SHUFFLE') input.checked = data[name] !== false;
+          else input.value = data[name] === null || typeof data[name] === 'undefined' ? '' : data[name];
+        });
+        selectedCity = data.WEATHER_CITY || null;
+        if (selectedCity) {
+          cityQuery.value = selectedCity.name;
+        }
+        updateCityStatus();
+        citySearch.disabled = false;
+        clearCity.disabled = false;
+        settingsLoaded = true;
+        message(settingsStatus, 'Settings save automatically when changed.');
+      });
+      call('GET', '/api/timezones', null, function (error, data) {
+        if (error || !data || !data.timezones) return;
+        var options = document.getElementById('timezone-options');
+        data.timezones.forEach(function (timezone) {
+          var option = document.createElement('option');
+          option.value = timezone;
+          options.appendChild(option);
+        });
+      });
+      function saveSettingsConfig() {
+        if (!settingsLoaded) return;
+        if (settingsSaveTimer) {
+          window.clearTimeout(settingsSaveTimer);
+          settingsSaveTimer = null;
+        }
+        if (!coordinatesAreComplete()) {
+          message(settingsStatus, 'Enter both weather coordinates, or clear both, to save.');
+          return;
+        }
+        if (settingsSaving) {
+          settingsSaveQueued = true;
+          return;
+        }
+        settingsSaving = true;
+        settingsSaveQueued = false;
+        var values = collectSettings();
+        message(settingsStatus, 'Saving settings…');
+        call('POST', '/api/settings', values, function (error) {
+          settingsSaving = false;
+          if (error) {
+            message(settingsStatus, String(error), true);
+            if (settingsSaveQueued) {
+              settingsSaveQueued = false;
+              saveSettingsConfig();
+            }
+            return;
+          }
+          if (settingsSaveQueued) {
+            settingsSaveQueued = false;
+            saveSettingsConfig();
+            return;
+          }
+          message(settingsStatus, 'Settings saved automatically. Return to the slideshow to apply changes.');
+          updateCityStatus();
+        });
+      }
+      resetDeviceSettings.onclick = function () {
+        if (!window.confirm('Reset this device’s settings, selected photo source, and saved weather location to defaults? Other devices and the Synology connection will not change.')) return;
+        resetDeviceSettings.disabled = true;
+        message(settingsStatus, 'Resetting this device…');
+        call('POST', '/api/device/reset', {}, function (error) {
+          resetDeviceSettings.disabled = false;
+          if (error) {
+            message(settingsStatus, String(error), true);
+            return;
+          }
+          window.location.reload();
+        });
+      };
+
+      call('GET', '/api/albums', null, function (error, data) {
+        if (error) {
+          select.innerHTML = '<option>Could not load albums</option>';
+          message(albumStatus, String(error), true);
+          return;
+        }
+        selectedPhotoSource = data.selected_source || null;
+        if (data.dsm_mode) {
+          sourceChoice.hidden = false;
+          sourceDescription.textContent = 'Choose an album or directory available to your signed-in DSM user. Synology Photos permissions determine which sources are visible.';
+          updateSelectedFolderLabel();
+          var isDirectory = selectedPhotoSource &&
+            (selectedPhotoSource.type === 'folder' || selectedPhotoSource.type === 'filesystem');
+          showSource(!selectedPhotoSource || isDirectory ? 'folder' : 'album');
+          if (selectedPhotoSource) {
+            message(directoryStatus, isDirectory
+              ? 'Current directory: ' + selectedFolderLabel.textContent
+              : 'Current source: album');
+          }
+        }
+        var albums = data.albums || [];
+        select.innerHTML = '';
+        if (!albums.length) {
+          select.innerHTML = '<option>No albums are visible to this account</option>';
+          select.disabled = true;
+          message(albumStatus, data.albums_error || 'No albums are visible to this DSM user. You can still choose a directory.', true);
+        } else {
+          albums.forEach(function (album) {
+            var option = document.createElement('option');
+            option.value = album.scope + ':' + album.id;
+            option.textContent = album.name + (album.scope === 'shared_with_me' ? ' · Shared with me' : ' · Personal');
+            option.dataset.scope = album.scope;
+            option.dataset.id = album.id;
+            if (data.selected && data.selected.id === album.id && data.selected.scope === album.scope) option.selected = true;
+            select.appendChild(option);
+          });
+          select.disabled = false;
+          message(albumStatus, data.selected ? 'Current album: ' + data.selected.name : 'Choose an album to use it in the slideshow.');
+        }
+      });
+      select.onchange = function () {
+        var option = select.options[select.selectedIndex];
+        if (!option || !option.dataset.id) return;
+        select.disabled = true;
+        message(albumStatus, 'Updating slideshow album…');
+        call('POST', '/api/album-selection', { id: option.dataset.id, scope: option.dataset.scope }, function (error, data) {
+          if (error) {
+            select.disabled = false;
+            message(albumStatus, String(error), true);
+            return;
+          }
+          message(albumStatus, 'Slideshow album set to “' + data.selected.name + '”. Returning to the slideshow…');
+          window.setTimeout(function () { window.location.href = '/'; }, 900);
+        });
+      };
+      useFolder.onclick = function () {
+        var current = browsePath[browsePath.length - 1];
+        if (!current.path) return;
+        useFolder.disabled = true;
+        message(folderBrowserStatus, 'Saving directory…');
+        call('POST', '/api/file-selection', { path: current.path }, function (error, data) {
+          if (error) {
+            useFolder.disabled = false;
+            message(folderBrowserStatus, String(error), true);
+            return;
+          }
+          selectedPhotoSource = data.selected;
+          browsePath = fileStationBreadcrumbs(data.selected.path);
+          updateSelectedFolderLabel();
+          folderBrowser.close();
+          message(directoryStatus, 'Slideshow directory set to “' + data.selected.name + '”. Returning to the slideshow…');
+          window.setTimeout(function () { window.location.href = '/'; }, 900);
+        });
+      };
+    }());
+  </script>
+</body>
+</html>

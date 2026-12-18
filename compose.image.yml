@@ -1,0 +1,11 @@
+services:
+  home-gallery:
+    image: ${HOME_GALLERY_IMAGE:?Set HOME_GALLERY_IMAGE in .env}
+    container_name: synology-home-gallery
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "${HOME_GALLERY_BIND_ADDRESS:-127.0.0.1}:${HOME_GALLERY_PORT:-3080}:8080"
+    volumes:
+      - ./data:/app/data

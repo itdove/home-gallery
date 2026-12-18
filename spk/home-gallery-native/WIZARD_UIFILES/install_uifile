@@ -1,0 +1,49 @@
+[
+  {
+    "step_title": "Home Gallery address",
+    "items": [
+      {
+        "type": "textfield",
+        "desc": "Enter the HTTPS address of the Home Gallery reverse proxy, not the DSM website address. Example: https://nas.example.net:7443. The installer does not create this rule: before opening the shortcut, manually configure Control Panel > Login Portal > Advanced > Reverse Proxy to forward this HTTPS address to http://127.0.0.1:3081 (or the local port below), preserving the incoming Cookie header. Use the same hostname as DSM so the browser sends the DSM session cookie. Enable Synology Photos and File Station for intended users; grant Synology Photos permission and File Station read/list access to the photo folders they should browse. File Station browsing shows supported original image files from accessible shared folders. The package uses DSM's trusted HTTPS API endpoint; the NAS must be able to reach the DSM hostname.",
+        "subitems": [
+          {
+            "key": "wizard_home_gallery_url",
+            "desc": "Home Gallery reverse-proxy URL (must include its HTTPS port)",
+            "defaultValue": "https://",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^https:\\/\\/[A-Za-z0-9.-]+:[0-9]{1,5}$/",
+                "errorText": "Enter the Gallery reverse-proxy HTTPS URL including its port, for example https://nas.example.net:7443"
+              }
+            }
+          },
+          {
+            "key": "wizard_port",
+            "desc": "Local port",
+            "defaultValue": "3081",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^[0-9]{4,5}$/",
+                "errorText": "Use an available port between 1024 and 65535"
+              }
+            }
+          },
+          {
+            "key": "wizard_bind_address",
+            "desc": "Bind address for the DSM reverse proxy",
+            "defaultValue": "127.0.0.1",
+            "validator": {
+              "allowBlank": false,
+              "regex": {
+                "expr": "/^127\\.0\\.0\\.1$/",
+                "errorText": "Use 127.0.0.1 so traffic only reaches the local reverse proxy"
+              }
+            }
+          }
+        ]
+      }
+    ]
+  }
+]

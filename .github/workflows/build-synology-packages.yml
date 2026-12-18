@@ -1,0 +1,80 @@
+name: Build Synology packages
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build-launcher:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Build and validate SPK
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            version="${GITHUB_REF_NAME#v}"
+          else
+            version="0.0.0"
+          fi
+          python3 scripts/build_launcher.py --version "$version" --output dist
+
+      - name: Upload SPK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: home-gallery-launcher
+          path: dist/*.spk
+          if-no-files-found: error
+
+  build-native-x86_64:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Build self-contained x86_64 runtime
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            version="${GITHUB_REF_NAME#v}"
+          else
+            version="0.0.0"
+          fi
+          bash scripts/build_native_runtime.sh "$version" x86_64
+
+      - name: Upload native SPK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: home-gallery-native-x86_64
+          path: dist/homegallery-*.spk
+          if-no-files-found: error
+
+  publish-release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs:
+      - build-launcher
+      - build-native-x86_64
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download package artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: home-gallery-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Attach SPKs to GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release-assets/*.spk

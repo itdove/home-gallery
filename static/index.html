@@ -1,0 +1,681 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="theme-color" content="#101318">
+  <title>Home Gallery</title>
+  <style>
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    html, body { width: 100%; height: 100%; margin: 0; background: #101318; color: #f5f6f7; font-family: Arial, Helvetica, sans-serif; }
+    body { overflow: hidden; }
+    .screen { position: absolute; top: 0; right: 0; bottom: 0; left: 0; inset: 0; display: none; padding: 2.2vh 2.2vw; }
+    .screen.visible { display: block; }
+    #photos { padding: 2.2vh 2.2vw; background: #101318; transition: padding .25s ease; }
+    #photos.idle { padding: 0; }
+    .photo-stage { position: relative; width: 100%; height: 100%; display: -webkit-box; -webkit-box-align: center; -webkit-box-pack: center; display: flex; align-items: center; justify-content: center; overflow: hidden; background: #101318; }
+    #photo-image { max-width: 100%; max-height: 100%; width: auto; height: auto; display: block; object-fit: contain; }
+    #photos.idle .action-button, #photos.idle .photo-nav-button { opacity: 0; visibility: hidden; pointer-events: none; }
+    #photos .action-button, #photos .photo-nav-button { transition: opacity .2s ease, visibility .2s ease; }
+    #photos.idle #photo-status { opacity: 0; }
+    .photo-nav-button { position: absolute; z-index: 2; top: 50%; width: 56px; height: 72px; margin-top: -36px; padding: 0; border: 1px solid rgba(220, 232, 244, .55); border-radius: 12px; background: rgba(20, 27, 35, .68); color: #fff; font-size: 3rem; line-height: 1; cursor: pointer; }
+    .photo-nav-button:active { background: rgba(64, 93, 122, .92); }
+    .photo-nav-button:focus { outline: 3px solid #fff; outline-offset: 2px; }
+    #photo-previous { left: 2vw; }
+    #photo-next { right: 2vw; }
+    #photo-status { position: absolute; z-index: 2; bottom: 2vh; left: 8vw; right: 8vw; color: #f1c6c3; font-size: 2vh; text-align: center; text-shadow: 0 1px 4px #000; }
+    #photo-info-button { position: absolute; z-index: 4; top: auto; right: 2.5vw; bottom: 2.5vh; }
+    .photo-info-backdrop { position: absolute; z-index: 3; inset: 0; display: none; background: rgba(0, 0, 0, .38); }
+    .photo-info-backdrop.open { display: block; }
+    .photo-info-panel { position: absolute; z-index: 5; left: 0; right: 0; bottom: 0; max-height: 65vh; overflow-y: auto; padding: 1.2rem 1.5rem 2rem; border-top: 1px solid rgba(184, 205, 225, .35); border-radius: 18px 18px 0 0; background: rgba(18, 23, 30, .97); box-shadow: 0 -12px 35px rgba(0, 0, 0, .4); visibility: hidden; transform: translateY(105%); transition: transform .28s ease, visibility 0s linear .28s; }
+    .photo-info-panel.open { visibility: visible; transform: translateY(0); transition-delay: 0s; }
+    .photo-info-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: .8rem; }
+    .photo-info-heading h2 { margin: 0; font-size: clamp(1.15rem, 3vh, 1.6rem); }
+    #photo-info-close { min-width: 2.7rem; min-height: 2.7rem; border: 1px solid #627183; border-radius: 50%; background: #283441; color: #fff; font: inherit; font-size: 1.4rem; cursor: pointer; }
+    #photo-info-status { min-height: 1.3rem; margin: .3rem 0 .65rem; color: #aebdcb; font-size: .95rem; }
+    #photo-info-status.error { color: #ffc2bf; }
+    .photo-info-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .7rem 1.4rem; }
+    .photo-info-row { min-width: 0; }
+    .photo-info-label { color: #9eacba; font-size: .82rem; }
+    .photo-info-value { margin-top: .16rem; color: #f4f6f8; font-size: 1rem; overflow-wrap: anywhere; }
+    .photo-info-row.wide { grid-column: 1 / -1; }
+    #weather { padding: 5vh 6vw; overflow-y: auto; background: radial-gradient(ellipse at 75% 10%, #26374c 0, #151a22 48%, #101318 100%); }
+    .action-button { position: absolute; z-index: 3; top: 2.5vh; right: 2.5vw; padding: 1.4vh 2vw; border: 1px solid #8ca9c5; border-radius: 999px; background: rgba(36, 53, 70, .92); color: #fff; font-size: 2.4vh; cursor: pointer; }
+    .action-button:active { background: #405d7a; }
+    #back-button { position: fixed; top: 2.5vh; right: 2.5vw; bottom: auto; padding: 12px; }
+    #news-button { right: calc(2.5vw + 68px); }
+    .settings-button { left: 2.5vw; right: auto; text-decoration: none; }
+    #weather .weather-settings-button { position: fixed; }
+    #weather .topline { margin-top: 62px; }
+    .icon-button { width: 56px; height: 56px; display: flex; align-items: center; justify-content: center; padding: 12px; }
+    .icon-button svg { width: 100%; height: 100%; display: block; }
+    .icon-button:focus { outline: 3px solid #fff; outline-offset: 3px; }
+    .topline { display: flex; justify-content: space-between; align-items: flex-start; color: #b6c3d0; font-size: 2.4vh; }
+    .location-label { margin-top: .25vh; color: #8f9eae; font-size: 1.6vh; }
+    .coordinates { margin-top: .25vh; color: #8f9eae; font-size: 1.6vh; }
+    #clock { font-size: 11vh; font-weight: 300; letter-spacing: -0.04em; line-height: 1; }
+    #date { margin-top: 1.4vh; font-size: 3vh; color: #d5dde5; }
+    .weather-main { margin-top: 4vh; display: flex; align-items: center; gap: 3vw; }
+    #icon { font-size: 12vh; line-height: 1; }
+    #temp { font-size: 12vh; line-height: 1; font-weight: 300; }
+    #condition { margin-top: 1vh; color: #c4d0db; font-size: 3vh; }
+    .forecast { display: grid; grid-template-columns: repeat(7, minmax(74px, 1fr)); gap: 1vw; margin-top: 3vh; overflow-x: auto; }
+    .forecast-day { min-width: 0; padding: 1.2vh .5vw; border: 1px solid rgba(155, 181, 207, .2); border-radius: 10px; background: rgba(30, 42, 56, .55); text-align: center; color: #d5dde5; font-size: 1.8vh; }
+    .forecast-date { font-weight: 700; white-space: nowrap; }
+    .forecast-icon { margin: .5vh 0; font-size: 4vh; line-height: 1.15; }
+    .forecast-condition { min-height: 2.2em; color: #b9c7d5; font-size: 1.55vh; }
+    .forecast-highlow { margin-top: .6vh; white-space: nowrap; }
+    .forecast-rain { margin-top: .35vh; color: #9ec9ed; }
+    .details { display: flex; flex-wrap: wrap; gap: 1.5vh 4vw; margin-top: 3vh; font-size: 2.5vh; color: #c5ccd4; }
+    .detail strong { color: #fff; font-weight: 500; }
+    #status { position: absolute; bottom: 2vh; left: 2vw; right: 2vw; color: #bac1ca; font-size: 2vh; text-align: center; }
+    #status.error { color: #ffc2bf; }
+    #attribution { position: absolute; bottom: .5vh; left: 2vw; z-index: 2; color: #9aa8b6; font-size: 1.5vh; }
+    #attribution a { color: inherit; }
+    @media (orientation: portrait) {
+      #clock { font-size: 9vh; }
+      #temp { font-size: 10vh; }
+    }
+    @media (max-width: 560px) {
+      .photo-info-panel { padding: 1rem 1rem 1.7rem; }
+      .photo-info-grid { grid-template-columns: 1fr; }
+      .photo-info-row.wide { grid-column: auto; }
+    }
+  </style>
+</head>
+<body>
+  <section id="photos" class="screen visible">
+    <button id="weather-button" class="action-button icon-button" type="button" aria-label="Show weather" title="Show weather">
+      <svg viewBox="0 0 24 24" role="img" aria-hidden="true"><circle cx="9" cy="8" r="3.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9 1.5v1.3M9 13.2v1.3M2.5 8h1.3M14.2 8h1.3M4.4 3.4l.9.9m7.4 7.4.9.9m0-9.2-.9.9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M8 19h9.1a3.4 3.4 0 0 0 .2-6.8 5 5 0 0 0-9.4 1.2A2.9 2.9 0 0 0 8 19Z" fill="#26374c" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+    </button>
+    <a id="news-button" class="action-button icon-button" href="https://www.reuters.com/world/"
+       target="_blank" rel="noopener noreferrer" aria-label="Open today's news in a new tab"
+       title="Today's news" hidden>
+      <svg viewBox="0 0 24 24" role="img" aria-hidden="true">
+        <path d="M5 3.5h13a2 2 0 0 1 2 2v14H5a2 2 0 0 1-2-2v-12a2 2 0 0 1 2-2Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+        <path d="M7 7h5v5H7zM14.5 7H18M14.5 10H18M7 15h11M7 18h11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M3 7v11a2 2 0 0 0 2 2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+      </svg>
+    </a>
+    <a class="action-button icon-button settings-button" href="/settings" aria-label="Home Gallery settings" title="Home Gallery settings">
+      <svg viewBox="0 0 24 24" role="img" aria-hidden="true"><path d="M12 8.2a3.8 3.8 0 1 0 0 7.6 3.8 3.8 0 0 0 0-7.6Z" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m19.2 13.7 1.2.9-1.5 2.6-1.4-.6a7.8 7.8 0 0 1-1.7 1l-.2 1.5h-3l-.3-1.5a7.8 7.8 0 0 1-1.7-1l-1.4.6-1.5-2.6 1.2-.9a7.5 7.5 0 0 1 0-2l-1.2-.9 1.5-2.6 1.4.6a7.8 7.8 0 0 1 1.7-1l.3-1.5h3l.2 1.5a7.8 7.8 0 0 1 1.7 1l1.4-.6 1.5 2.6-1.2.9a7.5 7.5 0 0 1 0 2Z" transform="translate(-1 -1)" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+    </a>
+    <div class="photo-stage">
+      <img id="photo-image" alt="Slideshow photo">
+      <button id="photo-previous" class="photo-nav-button" type="button" aria-label="Previous photo" title="Previous photo">&#8249;</button>
+      <button id="photo-next" class="photo-nav-button" type="button" aria-label="Next photo" title="Next photo">&#8250;</button>
+    </div>
+    <div id="photo-status" role="status" aria-live="polite"></div>
+    <button id="photo-info-button" class="action-button icon-button" type="button" aria-label="Show photo information" aria-expanded="false" title="Photo information">
+      <svg viewBox="0 0 24 24" role="img" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 10.5v6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="7.2" r="1.15" fill="currentColor"/></svg>
+    </button>
+    <div id="photo-info-backdrop" class="photo-info-backdrop" aria-hidden="true"></div>
+    <aside id="photo-info-panel" class="photo-info-panel" role="dialog" aria-labelledby="photo-info-title" aria-hidden="true">
+      <div class="photo-info-heading">
+        <h2 id="photo-info-title">Photo information</h2>
+        <button id="photo-info-close" type="button" aria-label="Close photo information">×</button>
+      </div>
+      <div id="photo-info-status" role="status" aria-live="polite"></div>
+      <div id="photo-info-content" class="photo-info-grid"></div>
+    </aside>
+  </section>
+  <section id="weather" class="screen">
+    <button id="back-button" class="action-button icon-button" type="button" aria-label="Back to photos" title="Back to photos">
+      <svg viewBox="0 0 24 24" role="img" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    </button>
+    <a class="action-button icon-button settings-button weather-settings-button" href="/settings" aria-label="Home Gallery settings" title="Home Gallery settings">
+      <svg viewBox="0 0 24 24" role="img" aria-hidden="true"><path d="M12 8.2a3.8 3.8 0 1 0 0 7.6 3.8 3.8 0 0 0 0-7.6Z" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m19.2 13.7 1.2.9-1.5 2.6-1.4-.6a7.8 7.8 0 0 1-1.7 1l-.2 1.5h-3l-.3-1.5a7.8 7.8 0 0 1-1.7-1l-1.4.6-1.5-2.6 1.2-.9a7.5 7.5 0 0 1 0-2l-1.2-.9 1.5-2.6 1.4.6a7.8 7.8 0 0 1 1.7-1l.3-1.5h3l.2 1.5a7.8 7.8 0 0 1 1.7 1l1.4-.6 1.5 2.6-1.2.9a7.5 7.5 0 0 1 0 2Z" transform="translate(-1 -1)" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+    </a>
+    <div id="weather-default">
+      <div class="topline"><div><div id="location">Home</div><div id="location-label" class="location-label"></div><div id="coordinates" class="coordinates"></div></div><div>LOCAL WEATHER</div></div>
+      <div style="margin-top:6vh"><div id="clock">--:--</div><div id="date">Loading date</div></div>
+      <div class="weather-main"><div id="icon">☀</div><div><div id="temp">--°</div><div id="condition">Loading weather</div></div></div>
+      <div id="forecast" class="forecast" aria-label="Seven-day forecast"></div>
+      <div class="details">
+        <div class="detail">High <strong id="high">--°</strong></div>
+        <div class="detail">Low <strong id="low">--°</strong></div>
+        <div class="detail">Feels like <strong id="feels">--°</strong></div>
+        <div class="detail">Humidity <strong id="humidity">--%</strong></div>
+        <div class="detail">Wind <strong id="wind">-- mph</strong></div>
+        <div class="detail">Rain chance <strong id="rain">--%</strong></div>
+      </div>
+      <div id="status"></div>
+      <div id="attribution">Weather data by <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a> · Geocoding © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a></div>
+    </div>
+  </section>
+  <script>
+    (function () {
+      var mode = '__HOME_GALLERY_MODE__';
+      var photoScreen = document.getElementById('photos');
+      var weatherScreen = document.getElementById('weather');
+      var photoImage = document.getElementById('photo-image');
+      var photoStatus = document.getElementById('photo-status');
+      var currentPhotoIndex = 0;
+      var photoCount = 0;
+      var photoSequence = [];
+      var photoSequencePosition = -1;
+      var shuffleBag = [];
+      var photoShuffle = true;
+      var photoRequestSerial = 0;
+      var photoRequestPending = false;
+      var photoIdleSeconds = 30;
+      var photoIdleTimer = null;
+      var photoIsIdle = false;
+      var photoInfoButton = document.getElementById('photo-info-button');
+      var photoInfoPanel = document.getElementById('photo-info-panel');
+      var photoInfoBackdrop = document.getElementById('photo-info-backdrop');
+      var photoInfoStatus = document.getElementById('photo-info-status');
+      var photoInfoContent = document.getElementById('photo-info-content');
+      var weatherDefault = document.getElementById('weather-default');
+      var newsButton = document.getElementById('news-button');
+      var currentPhotoInfoUrl = '';
+      var photoInfoOpen = false;
+      var photoInfoRequestSerial = 0;
+      var photoRotateSeconds = 60;
+      var weatherOnDemandSeconds = 30;
+      var weatherPageUrl = '';
+      var returnTimer = null;
+      var cityPollTimer = null;
+      var cityLookupAttempts = 0;
+      var geoAsked = false;
+
+      function request(method, url, data, done) {
+        var xhr = new XMLHttpRequest();
+        xhr.open(method, url, true);
+        xhr.timeout = 20000;
+        if (data) xhr.setRequestHeader('Content-Type', 'application/json');
+        xhr.onreadystatechange = function () {
+          if (xhr.readyState === 4) {
+            var result = null;
+            try { result = JSON.parse(xhr.responseText); } catch (e) {}
+            done(xhr.status >= 200 && xhr.status < 300 ? null : (result && result.error ? result.error : 'Request failed'), result);
+          }
+        };
+        xhr.ontimeout = function () { done('Request timed out'); };
+        xhr.onerror = function () { done('Network error'); };
+        xhr.send(data ? JSON.stringify(data) : null);
+      }
+
+      function say(text, isError) {
+        var status = document.getElementById('status');
+        status.className = isError ? 'error' : '';
+        status.textContent = text || '';
+      }
+
+      function sayPhoto(text) {
+        if (photoStatus) photoStatus.textContent = text || '';
+      }
+
+      function stopPhotoIdleTimer() {
+        if (photoIdleTimer) {
+          window.clearTimeout(photoIdleTimer);
+          photoIdleTimer = null;
+        }
+        photoIsIdle = false;
+      }
+
+      function setPhotoIdle(idle) {
+        photoIsIdle = !!idle;
+        photoScreen.className = photoIsIdle ? 'screen visible idle' : 'screen visible';
+        if (photoIsIdle && photoInfoOpen) setPhotoInfoOpen(false);
+      }
+
+      function resetPhotoIdleTimer() {
+        if (photoIdleTimer) window.clearTimeout(photoIdleTimer);
+        photoIdleTimer = null;
+        if (photoScreen.className.indexOf('visible') < 0) return;
+        if (photoIsIdle) setPhotoIdle(false);
+        photoIdleTimer = window.setTimeout(function () {
+          photoIdleTimer = null;
+          if (photoScreen.className.indexOf('visible') >= 0) setPhotoIdle(true);
+        }, photoIdleSeconds * 1000);
+      }
+
+      function notePhotoActivity() {
+        if (mode === 'weather' || photoScreen.className.indexOf('visible') < 0) return;
+        resetPhotoIdleTimer();
+      }
+
+      function makeShuffleBag(excludedIndex, excludeFromBag) {
+        var indexes = [];
+        for (var i = 0; i < photoCount; i++) indexes.push(i);
+        for (var j = indexes.length - 1; j > 0; j--) {
+          var swapIndex = Math.floor(Math.random() * (j + 1));
+          var temporary = indexes[j];
+          indexes[j] = indexes[swapIndex];
+          indexes[swapIndex] = temporary;
+        }
+        if (indexes.length > 1 && indexes[0] === excludedIndex) {
+          var firstDifferent = 1;
+          while (firstDifferent < indexes.length && indexes[firstDifferent] === excludedIndex) firstDifferent++;
+          if (firstDifferent < indexes.length) {
+            var first = indexes[0];
+            indexes[0] = indexes[firstDifferent];
+            indexes[firstDifferent] = first;
+          }
+        }
+        if (excludeFromBag) {
+          indexes = indexes.filter(function (index) { return index !== excludedIndex; });
+        }
+        return indexes;
+      }
+
+      function loadPhoto(index, onReady) {
+        if (photoRequestPending) return;
+        photoRequestPending = true;
+        var serial = ++photoRequestSerial;
+        var url = '/api/photos' + (index === null ? '' : '?index=' + encodeURIComponent(index));
+        request('GET', url, null, function (err, data) {
+          if (serial !== photoRequestSerial) return;
+          photoRequestPending = false;
+          if (err) {
+            if (String(err).indexOf('No album or directory selected') === 0) {
+              sayPhoto('No album or directory selected. Go to Settings to choose one.');
+            } else {
+              sayPhoto('Photos unavailable: ' + String(err));
+            }
+            return;
+          }
+          var list = data.photos || [];
+          if (!list.length) { sayPhoto('The selected photo source has no displayable photos.'); return; }
+          var actualIndex = Number(data.index) || 0;
+          var newCount = Number(data.count) || 1;
+          var filename = list[0].filename || '';
+          var countChanged = photoCount !== newCount || photoSequencePosition < 0;
+          if (countChanged) {
+            photoCount = newCount;
+            photoSequence = [actualIndex];
+            photoSequencePosition = 0;
+            shuffleBag = photoShuffle ? makeShuffleBag(actualIndex, true) : [];
+          }
+          currentPhotoIndex = actualIndex;
+          currentPhotoInfoUrl = list[0].info_url || '';
+          photoImage.onload = function () { sayPhoto(''); };
+          photoImage.onerror = function () {
+            sayPhoto(filename ? 'Could not load photo: ' + filename : 'Could not load this photo.');
+          };
+          photoImage.src = list[0].url + '?v=' + new Date().getTime();
+          if (photoInfoOpen) loadPhotoInfo();
+          if (onReady) onReady(actualIndex, countChanged);
+        });
+      }
+
+      function loadPhotos() {
+        loadPhoto(photoCount ? currentPhotoIndex : (photoShuffle ? null : 0));
+      }
+
+      function nextPhoto() {
+        if (photoRequestPending) return;
+        if (!photoCount) { loadPhotos(); return; }
+        if (photoSequencePosition < photoSequence.length - 1) {
+          var nextPosition = photoSequencePosition + 1;
+          loadPhoto(photoSequence[nextPosition], function (index, reset) {
+            if (reset) return;
+            photoSequence[nextPosition] = index;
+            photoSequencePosition = nextPosition;
+          });
+          return;
+        }
+        var nextIndex;
+        if (photoShuffle) {
+          if (!shuffleBag.length) shuffleBag = makeShuffleBag(currentPhotoIndex, false);
+          nextIndex = shuffleBag.shift();
+        } else {
+          nextIndex = (currentPhotoIndex + 1) % photoCount;
+        }
+        loadPhoto(nextIndex, function (index, reset) {
+          if (reset) return;
+          photoSequence.push(index);
+          photoSequencePosition = photoSequence.length - 1;
+        });
+      }
+
+      function previousPhoto() {
+        if (photoRequestPending) return;
+        if (!photoCount) { loadPhotos(); return; }
+        if (photoSequencePosition > 0) {
+          var previousPosition = photoSequencePosition - 1;
+          loadPhoto(photoSequence[previousPosition], function (index, reset) {
+            if (reset) return;
+            photoSequence[previousPosition] = index;
+            photoSequencePosition = previousPosition;
+          });
+          return;
+        }
+        var previousIndex;
+        if (photoShuffle) {
+          if (!shuffleBag.length) shuffleBag = makeShuffleBag(currentPhotoIndex, true);
+          previousIndex = shuffleBag.pop();
+          if (typeof previousIndex === 'undefined') previousIndex = currentPhotoIndex;
+        } else {
+          previousIndex = (currentPhotoIndex + photoCount - 1) % photoCount;
+        }
+        loadPhoto(previousIndex, function (index, reset) {
+          if (reset) return;
+          photoSequence.unshift(index);
+          photoSequencePosition = 0;
+        });
+      }
+
+      function setPhotoInfoStatus(text, isError) {
+        photoInfoStatus.textContent = text || '';
+        photoInfoStatus.className = isError ? 'error' : '';
+      }
+
+      function addPhotoInfoRow(label, value, wide) {
+        if (value === null || typeof value === 'undefined') return;
+        value = String(value).trim();
+        if (!value) return;
+        var row = document.createElement('div');
+        row.className = 'photo-info-row' + (wide ? ' wide' : '');
+        var labelNode = document.createElement('div');
+        labelNode.className = 'photo-info-label';
+        labelNode.textContent = label;
+        var valueNode = document.createElement('div');
+        valueNode.className = 'photo-info-value';
+        valueNode.textContent = value;
+        row.appendChild(labelNode);
+        row.appendChild(valueNode);
+        photoInfoContent.appendChild(row);
+      }
+
+      function photoTakenAt(value) {
+        if (value === null || typeof value === 'undefined' || value === '') return '';
+        // Preserve Synology's encoded capture wall time instead of shifting it to the tablet's timezone.
+        var date = new Date(Number(value) * 1000);
+        if (isNaN(date.getTime())) return '';
+        function pad(number) { return number < 10 ? '0' + number : String(number); }
+        return date.getUTCFullYear() + '-' + pad(date.getUTCMonth() + 1) + '-' +
+          pad(date.getUTCDate()) + ' ' + pad(date.getUTCHours()) + ':' + pad(date.getUTCMinutes());
+      }
+
+      function formatFileSize(value) {
+        if (value === null || typeof value === 'undefined' || value === '') return '';
+        var bytes = Number(value);
+        if (!isFinite(bytes) || bytes < 0) return '';
+        var units = ['B', 'KB', 'MB', 'GB', 'TB'];
+        var unit = 0;
+        while (bytes >= 1024 && unit < units.length - 1) { bytes /= 1024; unit += 1; }
+        return (unit === 0 ? bytes : bytes.toFixed(1)) + ' ' + units[unit];
+      }
+
+      function renderPhotoInfo(data) {
+        photoInfoContent.innerHTML = '';
+        addPhotoInfoRow('File', data.filename, true);
+        addPhotoInfoRow('Date taken', photoTakenAt(data.time));
+        addPhotoInfoRow('File size', formatFileSize(data.filesize));
+        var resolution = data.resolution || {};
+        if (resolution.width && resolution.height) {
+          addPhotoInfoRow('Resolution', resolution.width + ' × ' + resolution.height + ' px');
+        }
+
+        var address = data.address || {};
+        var place = address.city || address.town || address.village || address.district || address.county;
+        var location = [place, address.state, address.country].filter(function (part, index, list) {
+          return !!part && list.indexOf(part) === index;
+        }).join(', ');
+        if (!location) location = address.landmark || address.route || '';
+        addPhotoInfoRow('Location', location, true);
+
+        var gps = data.gps || {};
+        var latitude = Number(gps.latitude);
+        var longitude = Number(gps.longitude);
+        if (isFinite(latitude) && isFinite(longitude)) {
+          addPhotoInfoRow('GPS coordinates', latitude.toFixed(5) + '°, ' + longitude.toFixed(5) + '°', true);
+        }
+
+        var exif = data.exif || {};
+        addPhotoInfoRow('Camera', exif.camera);
+        addPhotoInfoRow('Lens', exif.lens);
+        addPhotoInfoRow('Focal length', exif.focal_length);
+        addPhotoInfoRow('Aperture', exif.aperture);
+        addPhotoInfoRow('Exposure', exif.exposure_time);
+        addPhotoInfoRow('ISO', exif.iso);
+        addPhotoInfoRow('Description', data.description, true);
+        if (!photoInfoContent.children.length) {
+          addPhotoInfoRow('Details', 'No additional information is available for this photo.', true);
+        }
+      }
+
+      function loadPhotoInfo() {
+        var url = currentPhotoInfoUrl;
+        var requestSerial = ++photoInfoRequestSerial;
+        photoInfoContent.innerHTML = '';
+        if (!url) {
+          setPhotoInfoStatus('Photo details are not available yet.');
+          return;
+        }
+        setPhotoInfoStatus('Loading details from Synology Photos…');
+        request('GET', url, null, function (err, data) {
+          if (!photoInfoOpen || requestSerial !== photoInfoRequestSerial || url !== currentPhotoInfoUrl) return;
+          if (err) {
+            setPhotoInfoStatus(String(err), true);
+            return;
+          }
+          setPhotoInfoStatus('');
+          renderPhotoInfo(data || {});
+        });
+      }
+
+      function setPhotoInfoOpen(open) {
+        photoInfoOpen = !!open;
+        photoInfoPanel.className = 'photo-info-panel' + (photoInfoOpen ? ' open' : '');
+        photoInfoBackdrop.className = 'photo-info-backdrop' + (photoInfoOpen ? ' open' : '');
+        photoInfoPanel.setAttribute('aria-hidden', photoInfoOpen ? 'false' : 'true');
+        photoInfoBackdrop.setAttribute('aria-hidden', photoInfoOpen ? 'false' : 'true');
+        photoInfoButton.setAttribute('aria-expanded', photoInfoOpen ? 'true' : 'false');
+        if (photoInfoOpen) loadPhotoInfo();
+        else photoInfoRequestSerial += 1;
+      }
+
+      photoInfoButton.onclick = function () { setPhotoInfoOpen(!photoInfoOpen); };
+      document.getElementById('photo-info-close').onclick = function () { setPhotoInfoOpen(false); };
+      photoInfoBackdrop.onclick = function () { setPhotoInfoOpen(false); };
+      document.onkeydown = function (event) {
+        if (photoInfoOpen && (event.key === 'Escape' || event.keyCode === 27)) setPhotoInfoOpen(false);
+      };
+
+      function weatherIcon(condition) {
+        var c = (condition || '').toLowerCase();
+        if (c.indexOf('thunder') >= 0) return '⛈';
+        if (c.indexOf('snow') >= 0 || c.indexOf('freezing') >= 0) return '❄';
+        if (c.indexOf('rain') >= 0 || c.indexOf('drizzle') >= 0 || c.indexOf('shower') >= 0) return '🌧';
+        if (c.indexOf('fog') >= 0) return '〰';
+        if (c.indexOf('cloud') >= 0 || c.indexOf('overcast') >= 0) return '☁';
+        return '☀';
+      }
+
+      function formatValue(value, suffix) {
+        return value === null || typeof value === 'undefined' ? '--' + suffix : Math.round(value) + suffix;
+      }
+
+      function formatCoordinate(value, positive, negative) {
+        if (value === null || typeof value === 'undefined' || isNaN(Number(value))) return '';
+        return Math.abs(Number(value)).toFixed(2) + '° ' + (Number(value) < 0 ? negative : positive);
+      }
+
+      function renderForecast(days) {
+        var forecast = document.getElementById('forecast');
+        forecast.innerHTML = '';
+        (days || []).forEach(function (day, index) {
+          var date = new Date(day.date + 'T12:00:00');
+          var card = document.createElement('div');
+          card.className = 'forecast-day';
+          var dayName = document.createElement('div');
+          dayName.className = 'forecast-date';
+          dayName.textContent = index === 0 ? 'Today' : date.toLocaleDateString([], { weekday: 'short' });
+          var icon = document.createElement('div');
+          icon.className = 'forecast-icon';
+          icon.textContent = weatherIcon(day.condition);
+          var condition = document.createElement('div');
+          condition.className = 'forecast-condition';
+          condition.textContent = day.condition || 'Weather';
+          var highLow = document.createElement('div');
+          highLow.className = 'forecast-highlow';
+          highLow.textContent = formatValue(day.high, '°') + ' / ' + formatValue(day.low, '°');
+          var rain = document.createElement('div');
+          rain.className = 'forecast-rain';
+          rain.textContent = 'Rain ' + formatValue(day.rain_chance, '%');
+          card.appendChild(dayName);
+          card.appendChild(icon);
+          card.appendChild(condition);
+          card.appendChild(highLow);
+          card.appendChild(rain);
+          forecast.appendChild(card);
+        });
+      }
+
+      function loadWeather() {
+        request('GET', '/api/weather', null, function (err, data) {
+          if (err) { say('Weather unavailable', true); return; }
+          if (!data || !data.configured) { setupLocation(); return; }
+          var city = data.city || '';
+          var label = data.location || '';
+          var hasLabelOverride = label && label.toLowerCase() !== 'home';
+          document.getElementById('location').textContent =
+            hasLabelOverride ? label : (city || label || 'Home');
+          document.getElementById('location-label').textContent =
+            hasLabelOverride && city && label.toLowerCase() !== city.toLowerCase() ?
+              (data.city_source === 'selected' ? 'City: ' : 'Nearby: ') + city : '';
+          var latitude = formatCoordinate(data.latitude, 'N', 'S');
+          var longitude = formatCoordinate(data.longitude, 'E', 'W');
+          document.getElementById('coordinates').textContent = latitude && longitude ? latitude + ', ' + longitude : '';
+          document.getElementById('temp').textContent = formatValue(data.temperature, '°');
+          document.getElementById('condition').textContent = data.condition || 'Weather';
+          document.getElementById('icon').textContent = weatherIcon(data.condition);
+          document.getElementById('high').textContent = formatValue(data.high, '°');
+          document.getElementById('low').textContent = formatValue(data.low, '°');
+          document.getElementById('feels').textContent = formatValue(data.feels_like, '°');
+          document.getElementById('humidity').textContent = formatValue(data.humidity, '%');
+          document.getElementById('wind').textContent = formatValue(data.wind_mph, ' mph');
+          document.getElementById('rain').textContent = formatValue(data.rain_chance, '%');
+          renderForecast(data.forecast);
+          say('');
+          if (city) {
+            cityLookupAttempts = 0;
+            if (cityPollTimer) { window.clearTimeout(cityPollTimer); cityPollTimer = null; }
+          } else if (cityLookupAttempts < 6) {
+            cityLookupAttempts += 1;
+            if (cityPollTimer) window.clearTimeout(cityPollTimer);
+            cityPollTimer = window.setTimeout(loadWeather, 1500);
+          }
+        });
+      }
+
+      function showWeatherContent() {
+        weatherDefault.style.display = 'block';
+        cityLookupAttempts = 0;
+        loadWeather();
+      }
+
+      function setupLocation() {
+        if (geoAsked) { say('Set weather coordinates in Home Gallery settings.'); return; }
+        geoAsked = true;
+        if (window.location.protocol !== 'https:' && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
+          say('Tablet location requires a trusted HTTPS address. Open Home Gallery through its HTTPS reverse proxy.');
+          return;
+        }
+        if (!navigator.geolocation) { say('This browser cannot share location. Set coordinates in Home Gallery settings.'); return; }
+        say('Allow location access to set local weather.');
+        navigator.geolocation.getCurrentPosition(function (position) {
+          request('POST', '/api/location', {
+            latitude: position.coords.latitude,
+            longitude: position.coords.longitude
+          }, function (err) {
+            if (err) say('Could not save the tablet location.', true);
+            else { say('Location saved.'); loadWeather(); }
+          });
+        }, function (error) {
+          if (error && error.code === 1) say('Location permission was denied. Allow location for this HTTPS site in the browser settings.');
+          else if (error && error.code === 3) say('Location request timed out. Check the tablet location setting and try again.');
+          else say('The tablet could not determine its location. Enable Android location, or set coordinates in Home Gallery settings.');
+        }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 3600000 });
+      }
+
+      function tickClock() {
+        var now = new Date();
+        document.getElementById('clock').innerHTML = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+        document.getElementById('date').innerHTML = now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
+      }
+
+      function showPhotos() {
+        stopPhotoIdleTimer();
+        if (returnTimer) { window.clearTimeout(returnTimer); returnTimer = null; }
+        if (cityPollTimer) { window.clearTimeout(cityPollTimer); cityPollTimer = null; }
+        setPhotoInfoOpen(false);
+        photoScreen.className = 'screen visible';
+        weatherScreen.className = 'screen';
+        loadPhotos();
+        resetPhotoIdleTimer();
+      }
+
+      function showWeather(onDemand) {
+        stopPhotoIdleTimer();
+        setPhotoInfoOpen(false);
+        photoScreen.className = 'screen';
+        weatherScreen.className = 'screen visible';
+        tickClock();
+        showWeatherContent();
+        if (returnTimer) { window.clearTimeout(returnTimer); returnTimer = null; }
+        if (onDemand) returnTimer = window.setTimeout(showPhotos, weatherOnDemandSeconds * 1000);
+      }
+
+      document.getElementById('weather-button').onclick = function () {
+        if (weatherPageUrl) {
+          window.open(weatherPageUrl, '_blank', 'noopener,noreferrer');
+          return;
+        }
+        showWeather(mode !== 'weather');
+      };
+      document.getElementById('photo-previous').onclick = previousPhoto;
+      document.getElementById('photo-next').onclick = nextPhoto;
+      document.getElementById('back-button').onclick = function () {
+        if (mode === 'weather') window.location.href = '/photos';
+        else showPhotos();
+      };
+      ['touchstart', 'touchmove', 'touchend', 'touchcancel', 'mousedown', 'mousemove', 'mouseup', 'keydown', 'click'].forEach(function (eventName) {
+        document.addEventListener(eventName, notePhotoActivity, false);
+      });
+
+      request('GET', '/api/config', null, function (err, config) {
+        var hasPhotoSource = !config || config.photoSourceSelected !== false;
+        if (!err && config) {
+          photoRotateSeconds = config.photoRotateSeconds || photoRotateSeconds;
+          photoShuffle = config.photoShuffle !== false;
+          photoIdleSeconds = config.photoIdleSeconds || photoIdleSeconds;
+          weatherOnDemandSeconds = config.weatherOnDemandSeconds || weatherOnDemandSeconds;
+          weatherPageUrl = config.weatherPageUrl || '';
+          newsButton.href = config.newsPageUrl || '';
+          newsButton.hidden = !config.newsPageUrl;
+        }
+        tickClock();
+        window.setInterval(tickClock, 1000);
+        if (mode === 'home' || mode === 'photos') {
+          photoScreen.className = 'screen visible';
+          weatherScreen.className = 'screen';
+          if (hasPhotoSource) {
+            loadPhotos();
+          } else {
+            sayPhoto('No album or directory selected. Go to Settings to choose one.');
+          }
+          window.setInterval(nextPhoto, photoRotateSeconds * 1000);
+          document.getElementById('weather-button').style.display = mode === 'home' ? 'block' : 'none';
+          resetPhotoIdleTimer();
+        } else if (mode === 'weather') {
+          if (weatherPageUrl) {
+            window.location.replace(weatherPageUrl);
+            return;
+          }
+          stopPhotoIdleTimer();
+          photoScreen.className = 'screen';
+          weatherScreen.className = 'screen visible';
+          document.getElementById('weather-button').style.display = 'none';
+          showWeatherContent();
+          if (!weatherPageUrl) window.setInterval(loadWeather, 600000);
+        }
+      });
+    }());
+  </script>
+</body>
+</html>
