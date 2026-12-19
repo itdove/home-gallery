@@ -39,6 +39,7 @@ PY
         then
             PYTHON_VERSION=3.12.16
             mkdir -p /tmp/python-source
+            yum install -y libffi-devel openssl-devel
             cd /tmp/python-source
             curl --fail --silent --show-error --location --output Python.tgz \
                 "https://www.python.org/ftp/python/${PYTHON_VERSION}/Python-${PYTHON_VERSION}.tgz"
