@@ -38,6 +38,12 @@ PACKAGE_CONFIG_ENV_KEYS = frozenset({
     "SYNOLOGY_VERIFY_TLS",
     "SYNOLOGY_ALBUM_NAME",
     "SYNOLOGY_ALBUM_SCOPE",
+    "PHOTO_SOURCE_MODE",
+    "PHOTO_MOUNT_PATH",
+    "PHOTO_INCLUDE_SUBDIRECTORIES",
+    "PHOTO_MAX_FILES",
+    "PHOTO_MAX_DIRECTORIES",
+    "PHOTO_MAX_DEPTH",
     "AUTH_MODE",
     "AUTH_SESSION_SECONDS",
     "OIDC_DISCOVERY_URL",
@@ -108,6 +114,7 @@ SUPPORTED_BROWSER_IMAGE_TYPES = {
 MAX_FILE_STATION_ITEMS = 20000
 MAX_FILE_STATION_DIRECTORIES = 2000
 MAX_BROWSER_IMAGE_BYTES = 128 * 1024 * 1024
+PHOTO_SOURCE_MODES = frozenset(("synology", "filesystem", "both"))
 PORT = int(os.getenv("PORT", "8080"))
 LOG = logging.getLogger("home-gallery")
 _device_data_lock = threading.RLock()
@@ -141,6 +148,53 @@ def env_int(name, default, minimum=1, maximum=86400):
         return default
 
 
+def photo_source_mode():
+    mode = os.getenv("PHOTO_SOURCE_MODE", "synology").strip().lower()
+    if mode not in PHOTO_SOURCE_MODES:
+        raise RuntimeError("PHOTO_SOURCE_MODE must be 'synology', 'filesystem', or 'both'")
+    return mode
+
+
+def filesystem_root():
+    value = os.getenv("PHOTO_MOUNT_PATH", "/photos").strip()
+    if not value or not value.startswith("/"):
+        raise RuntimeError("PHOTO_MOUNT_PATH must be an absolute path")
+    return Path(value).resolve(strict=False)
+
+
+def filesystem_relative_path(path):
+    if path in (None, ""):
+        return ""
+    if not isinstance(path, str) or len(path) > 4096 or path.startswith("/") \
+            or "\\" in path or any(ord(char) < 32 for char in path):
+        raise ValueError("Invalid mounted directory path")
+    components = path.split("/")
+    if any(not component or component in (".", "..") for component in components):
+        raise ValueError("Invalid mounted directory path")
+    return "/".join(components)
+
+
+def resolve_filesystem_path(path=""):
+    relative = filesystem_relative_path(path)
+    root = filesystem_root()
+    candidate = (root / relative).resolve(strict=False)
+    try:
+        candidate.relative_to(root)
+    except ValueError as exc:
+        raise ValueError("Mounted directory path escapes the configured mount") from exc
+    return candidate
+
+
+def filesystem_include_subdirectories(value=None):
+    if value is None:
+        value = os.getenv("PHOTO_INCLUDE_SUBDIRECTORIES", "true")
+    if isinstance(value, bool):
+        return value
+    if str(value).strip().lower() not in ("true", "false", "1", "0", "yes", "no"):
+        raise ValueError("PHOTO_INCLUDE_SUBDIRECTORIES must be true or false")
+    return str(value).strip().lower() in ("true", "1", "yes")
+
+
 def https_url(value):
     try:
         parsed = urlsplit(value)
@@ -171,6 +225,9 @@ def normalized_origin(value):
 
 def validate_auth_configuration():
     global AUTH_SESSION_SECONDS
+    photo_source_mode()
+    filesystem_root()
+    filesystem_include_subdirectories()
     if AUTH_MODE not in ("none", "oidc", "dsm"):
         raise RuntimeError("AUTH_MODE must be 'none', 'oidc', or 'dsm'")
     AUTH_SESSION_SECONDS = env_int("AUTH_SESSION_SECONDS", 43200, 300, 604800)
@@ -636,7 +693,7 @@ def public_album(album):
 def public_photo_source(source):
     result = {
         key: source.get(key)
-        for key in ("type", "id", "name", "scope", "item_count")
+        for key in ("type", "id", "name", "scope", "item_count", "include_subdirectories")
         if source.get(key) is not None
     }
     if source.get("type") == "folder" and isinstance(source.get("path"), list):
@@ -709,6 +766,9 @@ class SynologyPhotos:
     """Read-only client for the DSM 7 Synology Photos Web API."""
 
     def __init__(self, dsm_cookie=None, shared_items_cache=None, shared_cache_lock=None):
+        self.source_mode = photo_source_mode()
+        self.mount_root = filesystem_root() if self.source_mode in ("filesystem", "both") else None
+        self.include_subdirectories_default = filesystem_include_subdirectories()
         self.base = (
             os.getenv("SYNOLOGY_API_URL", "").strip()
             or os.getenv("SYNOLOGY_URL", "").strip()
@@ -730,16 +790,17 @@ class SynologyPhotos:
         self._cache_lock = shared_cache_lock if shared_cache_lock is not None else threading.Lock()
         self._current_user = None
 
-        if not self.base:
-            raise RuntimeError("Set SYNOLOGY_URL")
+        synology_required = self.source_mode in ("synology", "both") or self.auth_mode == "dsm"
+        if synology_required and not self.base:
+            raise RuntimeError("Set SYNOLOGY_URL when the Synology Photos source is enabled")
         if self.auth_mode == "dsm":
             if dsm_cookie:
                 if not re.fullmatch(r"[A-Za-z0-9_-]{1,256}", dsm_cookie):
                     raise RuntimeError("The DSM session cookie is invalid")
                 host = urlsplit(self.base).hostname
                 self.session.cookies.set("id", dsm_cookie, domain=host, path="/")
-        elif not self.user or not self.password:
-            raise RuntimeError("Set SYNOLOGY_URL, SYNOLOGY_USERNAME, and SYNOLOGY_PASSWORD")
+        elif synology_required and (not self.user or not self.password):
+            raise RuntimeError("Set SYNOLOGY_URL, SYNOLOGY_USERNAME, and SYNOLOGY_PASSWORD when the Synology Photos source is enabled")
         if not self.verify_tls:
             urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
@@ -926,7 +987,12 @@ class SynologyPhotos:
 
             selected = self.selected_source(device_id)
             if selected["type"] == "filesystem":
-                photos, diagnostics = self.file_station_photo_items(selected["path"])
+                if self.auth_mode == "dsm":
+                    photos, diagnostics = self.file_station_photo_items(selected["path"])
+                else:
+                    photos, diagnostics = self.local_photo_items(
+                        selected["path"], selected.get("include_subdirectories"),
+                    )
                 error = ""
                 if not photos and diagnostics["item_limit_reached"]:
                     error = "The selected directory is too large to scan; choose a smaller directory"
@@ -1061,6 +1127,101 @@ class SynologyPhotos:
             "item_limit_reached": truncated,
         }
 
+    def local_photo_items(self, relative_path="", include_subdirectories=None):
+        """Collect images from the fixed Docker mount without following symlinks."""
+        root = self._resolve_local_path(relative_path)
+        if not root.is_dir():
+            raise RuntimeError("The configured photo mount is unavailable")
+        recursive = self.include_subdirectories_default if include_subdirectories is None else filesystem_include_subdirectories(include_subdirectories)
+        pending = [(root, 0)]
+        photos = []
+        scanned_entries = 0
+        directory_count = 0
+        truncated = False
+        max_files = env_int("PHOTO_MAX_FILES", 20000, 1, 200000)
+        max_directories = env_int("PHOTO_MAX_DIRECTORIES", 2000, 1, 20000)
+        max_depth = env_int("PHOTO_MAX_DEPTH", 64, 0, 256)
+        mount_root = self.mount_root or filesystem_root()
+        while pending and scanned_entries < max_files and directory_count < max_directories:
+            current, depth = pending.pop()
+            directory_count += 1
+            try:
+                entries = sorted(current.iterdir(), key=lambda item: item.name.casefold())
+            except OSError:
+                truncated = True
+                continue
+            for entry in entries:
+                if scanned_entries >= max_files:
+                    truncated = True
+                    break
+                scanned_entries += 1
+                try:
+                    relative = entry.resolve(strict=False).relative_to(mount_root)
+                except (OSError, ValueError):
+                    continue
+                if entry.is_symlink():
+                    continue
+                if entry.is_dir():
+                    if recursive and depth < max_depth and directory_count + len(pending) < max_directories:
+                        pending.append((entry, depth + 1))
+                    elif recursive:
+                        truncated = True
+                    continue
+                mime = SUPPORTED_BROWSER_IMAGE_TYPES.get(entry.suffix.lower())
+                if not mime:
+                    continue
+                token = hashlib.sha256(str(relative).encode("utf-8")).hexdigest()
+                photos.append({
+                    "id": "fs_" + token,
+                    "cache_key": "file",
+                    "item_id": "",
+                    "filename": entry.name,
+                    "file_path": str(relative).replace(os.sep, "/"),
+                })
+        if pending:
+            truncated = True
+        return photos, {
+            "source_type": "filesystem",
+            "image_count": len(photos),
+            "directory_count": directory_count,
+            "scanned_entry_count": scanned_entries,
+            "item_limit_reached": truncated,
+            "include_subdirectories": recursive,
+        }
+
+    def list_local_filesystem(self, relative_path=""):
+        root = self._resolve_local_path(relative_path)
+        if not root.is_dir():
+            raise RuntimeError("The configured photo mount is unavailable")
+        mount_root = self.mount_root or filesystem_root()
+        entries = []
+        try:
+            children = sorted(root.iterdir(), key=lambda item: (not item.is_dir(), item.name.casefold()))
+        except OSError as exc:
+            raise RuntimeError("The configured photo mount is unavailable") from exc
+        for entry in children[:env_int("PHOTO_MAX_FILES", 20000, 1, 200000)]:
+            if entry.is_symlink():
+                continue
+            try:
+                relative = entry.resolve(strict=False).relative_to(mount_root)
+            except (OSError, ValueError):
+                continue
+            if entry.is_dir():
+                entries.append({"name": entry.name[:300], "path": str(relative).replace(os.sep, "/"), "is_dir": True})
+            elif entry.suffix.lower() in SUPPORTED_BROWSER_IMAGE_TYPES:
+                entries.append({"name": entry.name[:300], "path": str(relative).replace(os.sep, "/"), "is_dir": False})
+        return entries
+
+    def _resolve_local_path(self, path=""):
+        relative = filesystem_relative_path(path)
+        root = self.mount_root or filesystem_root()
+        candidate = (root / relative).resolve(strict=False)
+        try:
+            candidate.relative_to(root)
+        except ValueError as exc:
+            raise ValueError("Mounted directory path escapes the configured mount") from exc
+        return candidate
+
     def album_items_diagnostics(self, device_id):
         with self._cache_lock:
             cached = self._items_cache.get(device_id) or {}
@@ -1112,6 +1273,8 @@ class SynologyPhotos:
         }
 
     def list_albums(self):
+        if self.source_mode == "filesystem":
+            return []
         result = []
         for scope, api_name, method in (
             ("personal", "SYNO.Foto.Browse.Album", "list"),
@@ -1293,6 +1456,8 @@ class SynologyPhotos:
         return selected
 
     def selected_album(self, device_id):
+        if self.source_mode == "filesystem":
+            raise RuntimeError("The Synology Photos source is disabled")
         selected = read_device_json(device_id, "album_selection.json")
         if selected.get("id") and selected.get("scope") in ("personal", "shared_with_me"):
             return selected
@@ -1344,16 +1509,55 @@ class SynologyPhotos:
                 "parent_id": "0",
                 "path": [{"id": "0", "name": "Personal Photos"}],
             }
+        selected = read_device_json(device_id, "photo_source.json")
+        if selected.get("type") == "filesystem" and self.source_mode in ("filesystem", "both"):
+            return {
+                "type": "filesystem",
+                "path": filesystem_relative_path(selected.get("path", "")),
+                "name": str(selected.get("name") or "Mounted photos")[:300],
+                "include_subdirectories": self.include_subdirectories_default if selected.get("include_subdirectories") is None else filesystem_include_subdirectories(selected.get("include_subdirectories")),
+            }
+        if selected.get("type") == "album" and self.source_mode in ("synology", "both"):
+            album = read_device_json(device_id, "album_selection.json")
+            if album.get("id") and album.get("scope") in ("personal", "shared_with_me"):
+                return {"type": "album", **album}
+        if self.source_mode == "filesystem":
+            return {
+                "type": "filesystem",
+                "path": "",
+                "name": "Mounted photos",
+                "include_subdirectories": self.include_subdirectories_default,
+            }
         return {"type": "album", **self.selected_album(device_id)}
 
+    def save_local_folder(self, path, device_id, include_subdirectories=None):
+        if self.source_mode not in ("filesystem", "both"):
+            raise ValueError("The mounted filesystem source is disabled")
+        relative = filesystem_relative_path(path)
+        directory = self._resolve_local_path(relative)
+        if not directory.is_dir():
+            raise ValueError("Mounted directory is unavailable")
+        selected = {
+            "type": "filesystem",
+            "path": relative,
+            "name": directory.name or "Mounted photos",
+            "include_subdirectories": self.include_subdirectories_default if include_subdirectories is None else filesystem_include_subdirectories(include_subdirectories),
+        }
+        write_device_json(device_id, "photo_source.json", selected)
+        with self._cache_lock:
+            self._items_cache.pop(device_id, None)
+        return selected
+
     def save_album(self, album_id, scope, device_id):
+        if self.source_mode == "filesystem":
+            raise ValueError("The Synology Photos source is disabled")
         if scope not in ("personal", "shared_with_me"):
             raise ValueError("Invalid album scope")
         match = next((a for a in self.list_albums() if a["id"] == str(album_id) and a["scope"] == scope), None)
         if not match:
             raise ValueError("Album is not available to this Synology account")
         write_device_json(device_id, "album_selection.json", match)
-        if self.auth_mode == "dsm":
+        if self.auth_mode == "dsm" or self.source_mode == "both":
             write_device_json(device_id, "photo_source.json", {
                 "type": "album",
                 "id": match["id"],
@@ -1423,7 +1627,9 @@ class SynologyPhotos:
             raise FileNotFoundError("Photo is not in the selected source")
         selected = self.selected_source(device_id)
         if selected["type"] == "filesystem":
-            return self.file_station_image(photo["file_path"])
+            if self.auth_mode == "dsm":
+                return self.file_station_image(photo["file_path"])
+            return self.local_image(photo["file_path"])
         info = self.api_info.get("SYNO.Foto.Thumbnail") if self.api_info else None
         if not info:
             self._ensure_api_info()
@@ -1524,6 +1730,19 @@ class SynologyPhotos:
                 continue
             break
         raise RuntimeError("Could not refresh the DSM session for the File Station image request")
+
+    def local_image(self, relative_path):
+        path = self._resolve_local_path(relative_path)
+        mime = SUPPORTED_BROWSER_IMAGE_TYPES.get(path.suffix.lower())
+        if not mime or path.is_symlink() or not path.is_file():
+            raise FileNotFoundError("File format is not supported by the browser")
+        try:
+            size = path.stat().st_size
+            if size > MAX_BROWSER_IMAGE_BYTES:
+                raise RuntimeError("Image exceeds the Home Gallery size limit")
+            return path.read_bytes(), mime
+        except OSError as exc:
+            raise RuntimeError("The mounted image is unavailable") from exc
 
 
 photos = SynologyPhotos()
@@ -2153,6 +2372,11 @@ class Handler(BaseHTTPRequestHandler):
                     "selected": public_selected,
                     "selected_source": public_photo_source(selected_source) if selected_source else None,
                     "dsm_mode": AUTH_MODE == "dsm",
+                    "photo_source_mode": self.photos.source_mode,
+                    "filesystem_root_available": (
+                        bool(self.photos.mount_root and self.photos.mount_root.is_dir())
+                        if self.photos.source_mode in ("filesystem", "both") else False
+                    ),
                     "albums_error": albums_error,
                 }),
                                   "application/json; charset=utf-8")
@@ -2176,7 +2400,7 @@ class Handler(BaseHTTPRequestHandler):
                 message = str(exc) if isinstance(exc, RuntimeError) else "Synology directory request failed"
                 return self._send(502, json_bytes({"error": message}), "application/json; charset=utf-8")
         if path == "/api/file-browser":
-            if AUTH_MODE != "dsm":
+            if AUTH_MODE != "dsm" and self.photos.source_mode not in ("filesystem", "both"):
                 return self._send(404, json_bytes({"error": "File browsing is available in the native DSM package"}),
                                   "application/json; charset=utf-8")
             requested_path = parse_qs(
@@ -2184,7 +2408,10 @@ class Handler(BaseHTTPRequestHandler):
                 keep_blank_values=True,
             ).get("path", [""])[0]
             try:
-                entries = self.photos.list_file_station(requested_path or None)
+                entries = (
+                    self.photos.list_file_station(requested_path or None)
+                    if AUTH_MODE == "dsm" else self.photos.list_local_filesystem(requested_path)
+                )
                 return self._send(200, json_bytes({
                     "entries": entries,
                     "path": requested_path,
@@ -2304,15 +2531,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(502, json_bytes({"error": "Could not verify the selected directory"}),
                                   "application/json; charset=utf-8")
         if path == "/api/file-selection":
-            if AUTH_MODE != "dsm":
+            if AUTH_MODE != "dsm" and self.photos.source_mode not in ("filesystem", "both"):
                 return self._send(404, json_bytes({"error": "File Station selection is available in the native DSM package"}),
                                   "application/json; charset=utf-8")
             try:
                 length = min(int(self.headers.get("Content-Length", "0")), 4096)
                 payload = json.loads(self.rfile.read(length))
-                selected = self.photos.save_file_station_folder(
-                    payload.get("path"),
-                    self.profile_id,
+                selected = (
+                    self.photos.save_file_station_folder(payload.get("path"), self.profile_id)
+                    if AUTH_MODE == "dsm" else self.photos.save_local_folder(
+                        payload.get("path"), self.profile_id,
+                        payload.get("include_subdirectories"),
+                    )
                 )
                 return self._send(200, json_bytes({
                     "ok": True,

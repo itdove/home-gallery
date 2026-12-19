@@ -1,6 +1,6 @@
 # Home Gallery
 
-A small LAN web page for the Galaxy Tab 2, a TV browser, or another browser. `/` runs a photo slideshow with optional shuffle and previous/next buttons; the weather page appears on demand for 30 seconds, with a Back to photos button to return sooner. After 30 seconds without interaction, photo controls hide and the image expands to fill the screen. `/photos` shows photos only, and `/weather` is a standalone weather page with a back button to the photos. Docker keeps Synology credentials server-side; the native DSM package uses the signed-in user's DSM session.
+A small LAN web page for the Galaxy Tab 2, a TV browser, or another browser. `/` runs a photo slideshow with optional shuffle and previous/next buttons; the weather page appears on demand for 30 seconds, with a Back to photos button to return sooner. After 30 seconds without interaction, photo controls hide and the image expands to fill the screen. `/photos` shows photos only, and `/weather` is a standalone weather page with a back button to the photos. Docker can use either a fixed mounted directory or Synology Photos; the native DSM package uses the signed-in user's DSM session.
 
 Source code and issue tracker: [itdove/home-gallery](https://github.com/itdove/home-gallery).
 
@@ -17,12 +17,13 @@ Source code and issue tracker: [itdove/home-gallery](https://github.com/itdove/h
 - Weather is fetched by the Home Gallery service from Open-Meteo. Location priority is configured latitude/longitude, a selected city, then that browser profile's saved tablet GPS coordinates.
 - The gallery advances to the next photo every minute by default, with shuffle enabled and previous/next controls. After 30 seconds without interaction, the controls hide and the image expands to fill the screen; touching or interacting with the screen reveals them again. Opening weather from the gallery returns to photos after 30 seconds unless the Back to photos button is pressed.
 - `compose.yml` binds the service to `HOME_GALLERY_BIND_ADDRESS` (loopback by default) at port 3080. Set it to the NAS LAN address in `.env` for LAN access; it does not need to be committed.
+- Docker Compose maps `PHOTO_HOST_PATH` to the fixed read-only container path `/photos`. The settings page can select that mount or a subdirectory, and never exposes arbitrary host paths.
 
 Synology Photos uses an internal Web API. The app discovers the installed API versions at runtime; API behavior can still differ across DSM and Synology Photos releases.
 
 ## Docker Synology account and album access
 
-For Docker deployments, create a dedicated **standard DSM user** for Home Gallery; do not make it an administrator. Grant it access to DSM and Synology Photos only, and leave other application privileges (such as File Station) disabled unless your DSM version requires them. The app uses this account to sign in to DSM and read photos through the Synology Photos API. The native package does not use this shared account.
+For Docker deployments using `PHOTO_SOURCE_MODE=synology` or `both`, create a dedicated **standard DSM user** for Home Gallery; do not make it an administrator. Grant it access to DSM and Synology Photos only, and leave other application privileges (such as File Station) disabled unless your DSM version requires them. The app uses this account to sign in to DSM and read photos through the Synology Photos API. The native package does not use this shared account.
 
 The account can access either:
 
@@ -30,6 +31,18 @@ The account can access either:
 - An album another user **privately shares with it** as a Viewer. Do not enable a public share link; Viewer access is sufficient and original-file download permission is not required.
 
 In Docker mode, Home Gallery's `/settings` page lists both kinds of albums that the configured user can access. Select one there and save it; the selection persists in that browser's device profile under `data/devices/`.
+
+## Docker mounted filesystem source
+
+Set `PHOTO_SOURCE_MODE=filesystem` for a deployment that does not use Synology Photos. In this mode, `SYNOLOGY_URL`, `SYNOLOGY_USERNAME`, `SYNOLOGY_PASSWORD`, and album settings are not required. Set `PHOTO_HOST_PATH` to the host directory that should be mounted read-only at `/photos`; this works on any Docker host, including a Synology NAS where the shared folder is selected in Container Manager. Mount NFS or SMB on the host first when the photos are on another NAS.
+
+Set `PHOTO_SOURCE_MODE=both` to make the mounted directory and Synology Photos albums selectable from `/settings`. When `synology` or `both` is selected, the Synology URL and dedicated backend account are required and validated. Filesystem-only source selection does not grant or use DSM credentials.
+
+The mounted root defaults to recursive scanning. `/settings` has an **Include subdirectories** option; disabling it scans only the selected directory. The scanner accepts browser-native AVIF, APNG, BMP, GIF, JPEG, PNG, and WebP files, ignores symlinks, rejects paths outside `/photos`, and enforces `PHOTO_MAX_FILES`, `PHOTO_MAX_DIRECTORIES`, and `PHOTO_MAX_DEPTH` limits. A missing or unreadable mount fails safely instead of exposing another host path.
+
+`AUTH_MODE` is independent of photo-source mode. With `AUTH_MODE=none`, anyone who can reach Home Gallery can view every enabled source. With `AUTH_MODE=oidc`, OIDC authenticates viewers to Home Gallery but does not create a DSM Photos session or map OIDC users to DSM users; Synology albums still use the configured backend account. Mounted files are readable only when the container process UID/GID and host/DSM ACLs permit access. Test those permissions on DSM; `SYNOLOGY_USERNAME` and `SYNOLOGY_PASSWORD` do not grant local filesystem access.
+
+For Synology Container Manager, create a project from `compose.image.yml`, set `PHOTO_HOST_PATH` to the selected DSM shared-folder path, and keep the container target `/photos` and access mode `Read-only`. For a non-Synology Docker host, use the same Compose file and set `PHOTO_HOST_PATH` to the local host directory.
 
 ## Optional Synology SSO for Docker deployments
 
@@ -94,6 +107,13 @@ Album discovery and thumbnail retrieval use Synology's Photos API. If an album i
 | `HOME_GALLERY_BIND_ADDRESS` | `127.0.0.1` | Host address Compose listens on; set to the NAS LAN address for LAN access |
 | `HOME_GALLERY_PORT` | `3080` | Host port published by Compose; container listens internally on `8080` |
 | `HOME_GALLERY_IMAGE` | required for `compose.image.yml` | GHCR image reference, such as `ghcr.io/<github-owner>/home-gallery:main` |
+| `PHOTO_SOURCE_MODE` | `synology` | Photo source selection: `synology`, `filesystem`, or `both` |
+| `PHOTO_HOST_PATH` | `./photos` | Host directory mounted read-only at `/photos` by Compose |
+| `PHOTO_MOUNT_PATH` | `/photos` | Fixed container mount root |
+| `PHOTO_INCLUDE_SUBDIRECTORIES` | `true` | Default recursion setting for mounted-directory scans |
+| `PHOTO_MAX_FILES` | `20000` | Maximum directory entries scanned in one mounted source request |
+| `PHOTO_MAX_DIRECTORIES` | `2000` | Maximum directories visited in one mounted source request |
+| `PHOTO_MAX_DEPTH` | `64` | Maximum mounted-source recursion depth |
 | `AUTH_MODE` | `none` | Authentication mode: `none` (existing behavior) or `oidc` (require Synology OIDC) |
 | `OIDC_DISCOVERY_URL` | unset | Synology OIDC Well-Known URL; required for `AUTH_MODE=oidc` |
 | `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` | unset | OIDC application credentials; required for `AUTH_MODE=oidc` |

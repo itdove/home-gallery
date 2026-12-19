@@ -109,7 +109,7 @@
     <p class="hint">Settings, selected photo source, and saved weather location are stored separately for this browser. Resetting affects only this device.</p>
 
     <h2>Slideshow source</h2>
-    <p id="source-description">Choose an album visible to the dedicated Synology Photos account. The gallery will use photos from this album.</p>
+    <p id="source-description">Choose an album visible to the dedicated Synology Photos account or a directory from the mounted photo source.</p>
     <div id="source-choice" class="source-choice" hidden>
       <label><input type="radio" name="source-type" value="album" checked> Album</label>
       <label><input type="radio" name="source-type" value="folder"> Directory</label>
@@ -121,12 +121,13 @@
     <p class="hint">In Docker mode, share a missing album privately with the Home Gallery account or grant it access to the personal album.</p>
     </div>
       <div id="directory-source" hidden>
-      <p>Browse shared folders available to your signed-in DSM user. Supported image files in the selected directory and its subdirectories are shown in the slideshow.</p>
+      <p id="directory-help">Browse the configured photo mount. Supported image files in the selected directory are shown in the slideshow.</p>
       <div class="directory-selection" aria-live="polite">
         <strong>Current slideshow directory</strong>
         <div id="selected-folder-label">Personal Photos</div>
       </div>
       <button id="open-folder-browser" type="button">Browse directories…</button>
+      <div class="checkbox-field"><label for="include-subdirectories"><input id="include-subdirectories" type="checkbox" checked> Include subdirectories</label><small>When disabled, only images directly inside the selected directory are included.</small></div>
       <div id="directory-status" role="status" aria-live="polite"></div>
     </div>
   </main>
@@ -170,6 +171,7 @@
       var selectedFolderLabel = document.getElementById('selected-folder-label');
       var useFolder = document.getElementById('use-folder');
       var directoryStatus = document.getElementById('directory-status');
+      var includeSubdirectories = document.getElementById('include-subdirectories');
       var browsePath = [{ path: '', name: 'Shared folders' }];
       var folderLoadSerial = 0;
       var selectedPhotoSource = null;
@@ -537,14 +539,21 @@
           return;
         }
         selectedPhotoSource = data.selected_source || null;
-        if (data.dsm_mode) {
+        if (data.dsm_mode || data.photo_source_mode === 'filesystem' || data.photo_source_mode === 'both') {
           sourceChoice.hidden = false;
-          sourceDescription.textContent = 'Choose an album or directory available to your signed-in DSM user. Synology Photos permissions determine which sources are visible.';
+          sourceDescription.textContent = data.dsm_mode
+            ? 'Choose an album or directory available to your signed-in DSM user. Synology Photos permissions determine which sources are visible.'
+            : 'Choose a Synology Photos album or a directory inside the configured read-only Docker mount.';
+          if (!data.dsm_mode) {
+            document.querySelector('input[name="source-type"][value="album"]').disabled = data.photo_source_mode === 'filesystem';
+            document.getElementById('directory-help').textContent = 'Browse the configured read-only Docker mount. The container process UID/GID and host filesystem permissions control access.';
+          }
           updateSelectedFolderLabel();
           var isDirectory = selectedPhotoSource &&
             (selectedPhotoSource.type === 'folder' || selectedPhotoSource.type === 'filesystem');
           showSource(!selectedPhotoSource || isDirectory ? 'folder' : 'album');
           if (selectedPhotoSource) {
+            includeSubdirectories.checked = selectedPhotoSource.include_subdirectories !== false;
             message(directoryStatus, isDirectory
               ? 'Current directory: ' + selectedFolderLabel.textContent
               : 'Current source: album');
@@ -552,10 +561,13 @@
         }
         var albums = data.albums || [];
         select.innerHTML = '';
-        if (!albums.length) {
-          select.innerHTML = '<option>No albums are visible to this account</option>';
-          select.disabled = true;
-          message(albumStatus, data.albums_error || 'No albums are visible to this DSM user. You can still choose a directory.', true);
+         if (!albums.length) {
+           select.innerHTML = '<option>No albums are visible to this account</option>';
+           select.disabled = true;
+           message(albumStatus, data.photo_source_mode === 'filesystem'
+             ? 'Synology Photos is disabled. Choose a mounted directory below.'
+             : (data.albums_error || 'No albums are visible to this DSM user. You can still choose a directory.'),
+             data.photo_source_mode !== 'filesystem');
         } else {
           albums.forEach(function (album) {
             var option = document.createElement('option');
@@ -590,7 +602,7 @@
         if (!current.path) return;
         useFolder.disabled = true;
         message(folderBrowserStatus, 'Saving directory…');
-        call('POST', '/api/file-selection', { path: current.path }, function (error, data) {
+        call('POST', '/api/file-selection', { path: current.path, include_subdirectories: includeSubdirectories.checked }, function (error, data) {
           if (error) {
             useFolder.disabled = false;
             message(folderBrowserStatus, String(error), true);

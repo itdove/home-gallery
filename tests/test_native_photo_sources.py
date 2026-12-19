@@ -623,6 +623,95 @@ class NativePhotoSourceTests(unittest.TestCase):
         self.assertFalse((app.device_directory(self.device_id) / "photo_source.json").exists())
         self.assertEqual(selected, self.client.selected_album(self.device_id))
 
+    def local_client(self, include_subdirectories="true"):
+        root = Path(self.temp_dir.name) / "mounted-photos"
+        root.mkdir()
+        original = {
+            name: os.environ.get(name)
+            for name in ("PHOTO_SOURCE_MODE", "PHOTO_MOUNT_PATH", "PHOTO_INCLUDE_SUBDIRECTORIES",
+                         "SYNOLOGY_URL", "SYNOLOGY_USERNAME", "SYNOLOGY_PASSWORD")
+        }
+        old_auth_mode = app.AUTH_MODE
+        app.AUTH_MODE = "none"
+        os.environ.update({
+            "PHOTO_SOURCE_MODE": "filesystem",
+            "PHOTO_MOUNT_PATH": str(root),
+            "PHOTO_INCLUDE_SUBDIRECTORIES": include_subdirectories,
+        })
+        for name in ("SYNOLOGY_URL", "SYNOLOGY_USERNAME", "SYNOLOGY_PASSWORD"):
+            os.environ.pop(name, None)
+        try:
+            client = app.SynologyPhotos()
+        finally:
+            app.AUTH_MODE = old_auth_mode
+            for name, value in original.items():
+                if value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = value
+        client._items_cache = {}
+        client._cache_lock = threading.RLock()
+        return client, root
+
+    def test_filesystem_only_client_does_not_require_synology_credentials(self):
+        client, _ = self.local_client()
+        self.assertEqual("filesystem", client.source_mode)
+        self.assertEqual([], client.list_albums())
+        self.assertEqual("", client.selected_source(self.device_id)["path"])
+
+    def test_filesystem_source_recurses_and_filters_supported_images(self):
+        client, root = self.local_client()
+        nested = root / "2024"
+        nested.mkdir()
+        (root / "top.JPG").write_bytes(b"jpeg")
+        (nested / "nested.png").write_bytes(b"png")
+        (nested / "not-a-photo.txt").write_bytes(b"text")
+        photos, diagnostics = client.local_photo_items()
+        self.assertEqual(["nested.png", "top.JPG"], sorted(photo["filename"] for photo in photos))
+        self.assertEqual(2, diagnostics["image_count"])
+        self.assertTrue(diagnostics["include_subdirectories"])
+
+    def test_filesystem_source_can_disable_recursion(self):
+        client, root = self.local_client("false")
+        nested = root / "nested"
+        nested.mkdir()
+        (root / "top.jpg").write_bytes(b"jpeg")
+        (nested / "nested.jpg").write_bytes(b"jpeg")
+        photos, _ = client.local_photo_items()
+        self.assertEqual(["top.jpg"], [photo["filename"] for photo in photos])
+
+    def test_filesystem_source_rejects_traversal_and_symlinks(self):
+        client, root = self.local_client()
+        with self.assertRaisesRegex(ValueError, "Invalid mounted directory path"):
+            app.filesystem_relative_path("../outside")
+        outside = Path(self.temp_dir.name) / "outside.jpg"
+        outside.write_bytes(b"jpeg")
+        try:
+            (root / "escape.jpg").symlink_to(outside)
+        except OSError:
+            self.skipTest("Symlinks are unavailable on this filesystem")
+        photos, _ = client.local_photo_items()
+        self.assertEqual([], photos)
+
+    def test_filesystem_source_reports_unavailable_mount(self):
+        client, root = self.local_client()
+        root.rmdir()
+        with self.assertRaisesRegex(RuntimeError, "mount is unavailable"):
+            client.local_photo_items()
+
+    def test_filesystem_selection_persists_relative_path_and_recursion(self):
+        client, root = self.local_client()
+        nested = root / "Family"
+        nested.mkdir()
+        selected = client.save_local_folder("Family", self.device_id, False)
+        self.assertEqual({
+            "type": "filesystem", "path": "Family", "name": "Family",
+            "include_subdirectories": False,
+        }, selected)
+        self.assertEqual(selected, client.selected_source(self.device_id))
+        with self.assertRaisesRegex(ValueError, "Invalid mounted directory path"):
+            client.save_local_folder("/etc", self.device_id)
+
 
 if __name__ == "__main__":
     unittest.main()

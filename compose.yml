@@ -10,3 +10,6 @@ services:
       - "${HOME_GALLERY_BIND_ADDRESS:-127.0.0.1}:${HOME_GALLERY_PORT:-3080}:8080"
     volumes:
       - ./data:/app/data
+      # Replace PHOTO_HOST_PATH with the host directory containing photos.
+      # The container mount is intentionally fixed and read-only.
+      - ${PHOTO_HOST_PATH:-./photos}:/photos:ro
