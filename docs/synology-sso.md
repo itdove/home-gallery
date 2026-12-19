@@ -9,7 +9,7 @@ Use separate HTTPS hostnames for the identity provider (the NAS) and Home Galler
 | Purpose | Example |
 |---|---|
 | Synology SSO/DSM URL | `https://nas.example.net:5001` |
-| Home Gallery URL | `https://gallery.example.net |
+| Home Gallery URL | `https://gallery.example.net` |
 | OIDC callback registered in SSO Server | `https://gallery.example.net/auth/callback` |
 | Example OIDC Well-known URL | `https://nas.example.net:5001/webman/sso/.well-known/openid-configuration` |
 
@@ -69,7 +69,7 @@ HOME_GALLERY_PORT=3080
 
 Use the actual host port if it differs from `3080`. Recreate the container after changing the bind address. This prevents clients from bypassing HTTPS by connecting directly to the container's HTTP port. Do not forward the Gallery port through the router for a LAN-only deployment.
 
-Assign the certificate covering `gallery.example.net` to the new reverse-proxy entry. Test `https://gallery.example.net in a browser and confirm it reaches Home Gallery without a certificate warning. Do not append `:5001` to the Gallery URL.
+Assign the certificate covering `gallery.example.net` to the new reverse-proxy entry. Test `https://gallery.example.net` in a browser and confirm it reaches Home Gallery without a certificate warning. Do not append `:5001` to the Gallery URL.
 
 ## 5. Register Home Gallery as an OIDC application
 
@@ -121,7 +121,7 @@ The authenticated viewer does not need Synology Photos access in this Docker dep
 
 ## 8. Test sign-in
 
-1. Open `https://gallery.example.net in a private/incognito browser window.
+1. Open `https://gallery.example.net` in a private/incognito browser window.
 2. Select **Continue with Synology** and sign in with an allowed local DSM account.
 3. Confirm the browser returns to Home Gallery and the slideshow loads.
 
