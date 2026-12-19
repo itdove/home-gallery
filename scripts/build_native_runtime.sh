@@ -22,6 +22,7 @@ docker run --rm \
     quay.io/pypa/manylinux2014_x86_64:latest \
     /bin/bash -lc '
         PYTHON=/opt/python/cp312-cp312/bin/python
+        BUILD_PYTHON="$PYTHON"
         # The manylinux CPython distribution is normally suitable for binary
         # compatibility, but some revisions are built without libpython. PyInstaller
         # needs a shared interpreter, so build one in the same glibc environment
@@ -53,9 +54,21 @@ PY
             PYTHON=/opt/python-shared/bin/python3.12
             export LD_LIBRARY_PATH=/opt/python-shared/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}
         fi
-        "$PYTHON" -m pip install --disable-pip-version-check \
-            -r requirements.txt \
-            "PyInstaller==6.22.3"
+        cd /workspace
+        if "$PYTHON" -c "import ssl" >/dev/null 2>&1; then
+            "$PYTHON" -m pip install --disable-pip-version-check \
+                -r /workspace/requirements.txt \
+                "PyInstaller==6.22.3"
+        else
+            mkdir -p /tmp/python-wheels
+            "$BUILD_PYTHON" -m pip download --disable-pip-version-check \
+                --dest /tmp/python-wheels \
+                -r /workspace/requirements.txt \
+                "PyInstaller==6.22.3"
+            "$PYTHON" -m pip install --no-index --find-links /tmp/python-wheels \
+                -r /workspace/requirements.txt \
+                "PyInstaller==6.22.3"
+        fi
         "$PYTHON" -m PyInstaller \
             --noconfirm \
             --clean \
