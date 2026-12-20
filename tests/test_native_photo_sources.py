@@ -179,6 +179,7 @@ class NativePhotoSourceTests(unittest.TestCase):
             "type": "filesystem",
             "path": "/photo/Family",
             "name": "Family",
+            "include_subdirectories": True,
         }, selected)
         self.assertEqual(selected, self.client.selected_source(self.device_id))
         self.assertEqual("/photo/Family", app.read_device_json(
@@ -188,6 +189,23 @@ class NativePhotoSourceTests(unittest.TestCase):
             [call("/photo"), call("/photo/Family")],
             self.client.list_file_station.call_args_list,
         )
+        self.assertNotIn(self.device_id, self.client._items_cache)
+
+    def test_file_station_directory_selection_persists_recursion_and_refreshes_cache(self):
+        self.client.list_file_station = Mock(side_effect=[[
+            {"name": "Family", "path": "/photo/Family", "is_dir": True},
+        ], []])
+        self.client._items_cache[self.device_id] = {"items": ["stale"]}
+
+        selected = self.client.save_file_station_folder(
+            "/photo/Family", self.device_id, include_subdirectories=False,
+        )
+
+        self.assertFalse(selected["include_subdirectories"])
+        self.assertFalse(self.client.selected_source(self.device_id)["include_subdirectories"])
+        self.assertEqual(False, app.read_device_json(
+            self.device_id, "photo_source.json",
+        )["include_subdirectories"])
         self.assertNotIn(self.device_id, self.client._items_cache)
 
     def test_file_station_directory_selection_rejects_unlisted_directory(self):
@@ -554,8 +572,36 @@ class NativePhotoSourceTests(unittest.TestCase):
         self.assertEqual(2, self.client.album_items_diagnostics(
             self.device_id,
         )["image_count"])
+        self.assertTrue(self.client.album_items_diagnostics(
+            self.device_id,
+        )["include_subdirectories"])
         self.assertEqual(["/photo", "/photo/2020"],
                          [call.args[0] for call in self.client.list_file_station.call_args_list])
+
+    def test_file_station_slideshow_can_list_only_direct_images(self):
+        app.write_device_json(self.device_id, "photo_source.json", {
+            "type": "filesystem",
+            "path": "/photo",
+            "name": "photo",
+            "include_subdirectories": False,
+        })
+        self.client.list_file_station = Mock(return_value=[
+            {"name": "2020", "path": "/photo/2020", "is_dir": True},
+            {"name": "family.jpg", "path": "/photo/family.jpg", "is_dir": False},
+        ])
+
+        photos = self.client.album_items(self.device_id)
+
+        self.assertEqual(["family.jpg"], [photo["filename"] for photo in photos])
+        self.assertEqual({
+            "source_type": "filesystem",
+            "image_count": 1,
+            "directory_count": 1,
+            "scanned_entry_count": 2,
+            "item_limit_reached": False,
+            "include_subdirectories": False,
+        }, self.client.album_items_diagnostics(self.device_id))
+        self.client.list_file_station.assert_called_once_with("/photo")
 
     def test_file_station_image_is_downloaded_as_original_browser_mime(self):
         app.write_device_json(self.device_id, "photo_source.json", {

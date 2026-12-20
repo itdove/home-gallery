@@ -743,7 +743,7 @@ def public_album(album):
 def public_photo_source(source):
     result = {
         key: source.get(key)
-        for key in ("type", "id", "name", "scope", "item_count")
+        for key in ("type", "id", "name", "scope", "item_count", "include_subdirectories")
         if source.get(key) is not None
     }
     if source.get("type") == "folder" and isinstance(source.get("path"), list):
@@ -755,6 +755,14 @@ def public_photo_source(source):
     elif source.get("type") == "filesystem" and isinstance(source.get("path"), str):
         result["path"] = source["path"][:4096]
     return result
+
+
+def normalize_include_subdirectories(value, default=True):
+    if value is None:
+        return default
+    if not isinstance(value, bool):
+        raise ValueError("include_subdirectories must be a boolean")
+    return value
 
 
 def safe_dsm_auth_failure_reason(exc):
@@ -1092,7 +1100,9 @@ class SynologyPhotos:
 
             selected = self.selected_source(device_id)
             if selected["type"] == "filesystem":
-                photos, diagnostics = self.file_station_photo_items(selected["path"])
+                photos, diagnostics = self.file_station_photo_items(
+                    selected["path"], selected.get("include_subdirectories", True),
+                )
                 error = ""
                 if not photos and diagnostics["item_limit_reached"]:
                     error = "The selected directory is too large to scan; choose a smaller directory"
@@ -1183,9 +1193,10 @@ class SynologyPhotos:
             }
             return photos
 
-    def file_station_photo_items(self, root_path):
+    def file_station_photo_items(self, root_path, include_subdirectories=True):
         """Collect browser-native images below one File Station shared folder."""
         root_path = self.validate_file_station_path(root_path)
+        include_subdirectories = normalize_include_subdirectories(include_subdirectories)
         pending = [(root_path, 0)]
         visited = set()
         photos = []
@@ -1204,6 +1215,8 @@ class SynologyPhotos:
                     break
                 scanned_entries += 1
                 if entry["is_dir"]:
+                    if not include_subdirectories:
+                        continue
                     if depth >= 64:
                         truncated = True
                     else:
@@ -1225,6 +1238,7 @@ class SynologyPhotos:
             "directory_count": len(visited),
             "scanned_entry_count": scanned_entries,
             "item_limit_reached": truncated,
+            "include_subdirectories": include_subdirectories,
         }
 
     def album_items_diagnostics(self, device_id):
@@ -1432,10 +1446,16 @@ class SynologyPhotos:
             ),
         )
 
-    def save_file_station_folder(self, path, device_id):
+    def save_file_station_folder(self, path, device_id, include_subdirectories=None):
         if self.auth_mode != "dsm":
             raise ValueError("File browsing is available in the native DSM package")
         path = self.validate_file_station_path(path)
+        previous = read_device_json(device_id, "photo_source.json")
+        if (include_subdirectories is None
+                and previous.get("type") == "filesystem"
+                and previous.get("path") == path):
+            include_subdirectories = previous.get("include_subdirectories")
+        include_subdirectories = normalize_include_subdirectories(include_subdirectories)
         parent_path = posixpath.dirname(path)
         entries = self.list_file_station(None if parent_path == "/" else parent_path)
         match = next(
@@ -1452,6 +1472,7 @@ class SynologyPhotos:
             "type": "filesystem",
             "path": match["path"],
             "name": match["name"],
+            "include_subdirectories": include_subdirectories,
         }
         write_device_json(device_id, "photo_source.json", selected)
         with self._cache_lock:
@@ -1493,10 +1514,14 @@ class SynologyPhotos:
                 except ValueError:
                     file_path = None
                 if file_path:
+                    include_subdirectories = selected.get("include_subdirectories")
+                    if not isinstance(include_subdirectories, bool):
+                        include_subdirectories = True
                     return {
                         "type": "filesystem",
                         "path": file_path,
                         "name": str(selected.get("name") or posixpath.basename(file_path))[:300],
+                        "include_subdirectories": include_subdirectories,
                     }
             album = read_device_json(device_id, "album_selection.json")
             if album.get("id") and album.get("scope") in ("personal", "shared_with_me"):
@@ -2546,6 +2571,7 @@ class Handler(BaseHTTPRequestHandler):
                 selected = self.photos.save_file_station_folder(
                     payload.get("path"),
                     self.profile_id,
+                    payload.get("include_subdirectories"),
                 )
                 return self._send(200, json_bytes({
                     "ok": True,
