@@ -55,9 +55,8 @@ does not intentionally provide destructive Photos or File Station operations.
 Maintain current NAS backups, review permissions, keep DSM and Synology
 packages updated, and restrict access to trusted networks or reverse proxies.
 
-Home Gallery is independent software and is not affiliated with or endorsed by
-Synology Inc. It is provided under the Apache License 2.0 without warranties to
-the maximum extent permitted by law. Support is available at
+Home Gallery is provided under the Apache License 2.0 without warranties to the
+maximum extent permitted by law. Support is available at
 `support@itdove.com` and GitHub Discussions.
 
 This notice does not exclude or limit any liability or rights that cannot legally

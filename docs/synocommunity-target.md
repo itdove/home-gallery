@@ -94,5 +94,5 @@ Home Gallery a SynoCommunity package. Do not describe it as SynoCommunity
 published until a recipe has been reviewed, merged, built, and activated by
 that project.
 
-The security disclaimer, Apache license, support contact, backup guidance, and
-non-affiliation statement remain appropriate for either distribution route.
+The security disclaimer, Apache license, support contact, and backup guidance
+remain appropriate for either distribution route.
