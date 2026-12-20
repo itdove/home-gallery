@@ -4,6 +4,26 @@ A small LAN web page for the Galaxy Tab 2, a TV browser, or another browser. `/`
 
 Source code and issue tracker: [itdove/home-gallery](https://github.com/itdove/home-gallery).
 
+## Security and safety disclaimer
+
+**Home Gallery is a convenience application, not a security product, backup
+solution, or guarantee against data loss or system failure.** Bugs, unexpected
+input, DSM or Synology Photos API changes, misconfiguration, compromised
+credentials, and infrastructure failures may cause unexpected behavior.
+
+The native package is designed to use the signed-in DSM user's permissions and
+does not intentionally provide destructive Photos or File Station operations.
+Maintain current NAS backups, review permissions, keep DSM and Synology
+packages updated, and restrict access to trusted networks or reverse proxies.
+
+Home Gallery is independent software and is not affiliated with or endorsed by
+Synology Inc. It is provided under the Apache License 2.0 without warranties to
+the maximum extent permitted by law. Support is available at
+`support@itdove.com` and GitHub Discussions.
+
+This notice does not exclude or limit any liability or rights that cannot legally
+be excluded or limited.
+
 ## Current shape
 
 - The `/settings` page configures weather/slideshow options and lets you search for and select a city. Docker mode lists personal and privately shared albums for its configured Synology account; the native DSM package lets each signed-in user browse their accessible directories or choose an album. Settings, selected photo source, and saved tablet location are stored server-side under `data/devices/`, separately for each browser profile.

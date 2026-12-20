@@ -43,6 +43,26 @@ The installer does not create the reverse-proxy rule, expose a public listener,
 or request a shared Synology username and password. It discovers DSM's HTTPS
 port and uses the browser's DSM session for Photos and File Station requests.
 
+## Security and safety disclaimer
+
+**Home Gallery is a convenience application, not a security product, backup
+solution, or guarantee against data loss or system failure.** Bugs, unexpected
+input, DSM or Synology Photos API changes, misconfiguration, compromised
+credentials, and infrastructure failures may cause unexpected behavior.
+
+The native package is designed to use the signed-in DSM user's permissions and
+does not intentionally provide destructive Photos or File Station operations.
+Maintain current NAS backups, review permissions, keep DSM and Synology
+packages updated, and restrict access to trusted networks or reverse proxies.
+
+Home Gallery is independent software and is not affiliated with or endorsed by
+Synology Inc. It is provided under the Apache License 2.0 without warranties to
+the maximum extent permitted by law. Support is available at
+`support@itdove.com` and GitHub Discussions.
+
+This notice does not exclude or limit any liability or rights that cannot legally
+be excluded or limited.
+
 ## First use
 
 1. Sign in to DSM as an intended user.
