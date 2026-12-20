@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Build and validate SPK
         run: |
@@ -30,7 +30,7 @@ jobs:
           python3 scripts/build_launcher.py --version "$version" --output dist
 
       - name: Upload SPK artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: home-gallery-launcher
           path: dist/*.spk
@@ -40,7 +40,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Build self-contained x86_64 runtime
         run: |
@@ -52,7 +52,7 @@ jobs:
           bash scripts/build_native_runtime.sh "$version" x86_64
 
       - name: Upload native SPK artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: home-gallery-native-x86_64
           path: dist/homegallery-*.spk
