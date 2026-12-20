@@ -121,12 +121,16 @@
     <p class="hint">In Docker mode, share a missing album privately with the Home Gallery account or grant it access to the personal album.</p>
     </div>
       <div id="directory-source" hidden>
-      <p>Browse shared folders available to your signed-in DSM user. Supported image files in the selected directory and its subdirectories are shown in the slideshow.</p>
+      <p>Browse shared folders available to your signed-in DSM user. Supported image files in the selected directory, optionally including its subdirectories, are shown in the slideshow.</p>
       <div class="directory-selection" aria-live="polite">
         <strong>Current slideshow directory</strong>
         <div id="selected-folder-label">Personal Photos</div>
       </div>
       <button id="open-folder-browser" type="button">Browse directories…</button>
+      <div id="include-subdirectories-field" class="checkbox-field" hidden>
+        <label for="include-subdirectories"><input id="include-subdirectories" type="checkbox" checked> Include subdirectories</label>
+        <small>When disabled, only supported images directly inside the selected directory are included.</small>
+      </div>
       <div id="directory-status" role="status" aria-live="polite"></div>
     </div>
   </main>
@@ -170,6 +174,8 @@
       var selectedFolderLabel = document.getElementById('selected-folder-label');
       var useFolder = document.getElementById('use-folder');
       var directoryStatus = document.getElementById('directory-status');
+      var includeSubdirectoriesField = document.getElementById('include-subdirectories-field');
+      var includeSubdirectories = document.getElementById('include-subdirectories');
       var browsePath = [{ path: '', name: 'Shared folders' }];
       var folderLoadSerial = 0;
       var selectedPhotoSource = null;
@@ -340,6 +346,51 @@
           selectedFolderLabel.textContent = 'Personal Photos';
         }
       }
+      function updateIncludeSubdirectories() {
+        var isFileStationDirectory = selectedPhotoSource && selectedPhotoSource.type === 'filesystem';
+        includeSubdirectoriesField.hidden = !isFileStationDirectory;
+        includeSubdirectories.disabled = !isFileStationDirectory;
+        if (isFileStationDirectory) {
+          includeSubdirectories.checked = selectedPhotoSource.include_subdirectories !== false;
+        } else {
+          includeSubdirectories.checked = true;
+        }
+      }
+      function saveFileStationSelection(path, returnToSlideshow) {
+        var oldIncludeSubdirectories = selectedPhotoSource && selectedPhotoSource.type === 'filesystem'
+          ? selectedPhotoSource.include_subdirectories !== false : true;
+        var status = returnToSlideshow ? folderBrowserStatus : directoryStatus;
+        includeSubdirectories.disabled = true;
+        if (returnToSlideshow) useFolder.disabled = true;
+        message(status, returnToSlideshow ? 'Saving directory…' : 'Saving directory option…');
+        call('POST', '/api/file-selection', {
+          path: path,
+          include_subdirectories: includeSubdirectories.checked
+        }, function (error, data) {
+          if (error) {
+            includeSubdirectories.checked = oldIncludeSubdirectories;
+            updateIncludeSubdirectories();
+            if (returnToSlideshow) useFolder.disabled = false;
+            message(status, String(error), true);
+            return;
+          }
+          selectedPhotoSource = data.selected;
+          updateSelectedFolderLabel();
+          updateIncludeSubdirectories();
+          if (returnToSlideshow) {
+            browsePath = fileStationBreadcrumbs(data.selected.path);
+            folderBrowser.close();
+            message(directoryStatus, 'Slideshow directory set to “' + data.selected.name + '”. Returning to the slideshow…');
+            window.setTimeout(function () { window.location.href = '/'; }, 900);
+          } else {
+            message(directoryStatus, 'Directory option saved. Return to the slideshow to apply the change.');
+          }
+        });
+      }
+      includeSubdirectories.onchange = function () {
+        if (!selectedPhotoSource || selectedPhotoSource.type !== 'filesystem') return;
+        saveFileStationSelection(selectedPhotoSource.path, false);
+      };
 
       function cityDescription(city) {
         return [city.name, city.admin1, city.country].filter(function (part) { return !!part; }).join(', ');
@@ -544,6 +595,7 @@
           var isDirectory = selectedPhotoSource &&
             (selectedPhotoSource.type === 'folder' || selectedPhotoSource.type === 'filesystem');
           showSource(!selectedPhotoSource || isDirectory ? 'folder' : 'album');
+          updateIncludeSubdirectories();
           if (selectedPhotoSource) {
             message(directoryStatus, isDirectory
               ? 'Current directory: ' + selectedFolderLabel.textContent
@@ -588,21 +640,7 @@
       useFolder.onclick = function () {
         var current = browsePath[browsePath.length - 1];
         if (!current.path) return;
-        useFolder.disabled = true;
-        message(folderBrowserStatus, 'Saving directory…');
-        call('POST', '/api/file-selection', { path: current.path }, function (error, data) {
-          if (error) {
-            useFolder.disabled = false;
-            message(folderBrowserStatus, String(error), true);
-            return;
-          }
-          selectedPhotoSource = data.selected;
-          browsePath = fileStationBreadcrumbs(data.selected.path);
-          updateSelectedFolderLabel();
-          folderBrowser.close();
-          message(directoryStatus, 'Slideshow directory set to “' + data.selected.name + '”. Returning to the slideshow…');
-          window.setTimeout(function () { window.location.href = '/'; }, 900);
-        });
+        saveFileStationSelection(current.path, true);
       };
     }());
   </script>
