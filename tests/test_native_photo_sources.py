@@ -97,6 +97,67 @@ class NativePhotoSourceTests(unittest.TestCase):
         self.assertEqual({"type": "album", **album},
                          self.client.selected_source(self.device_id))
 
+    def test_shared_album_uses_passphrase_for_item_listing(self):
+        self.client._api = Mock(side_effect=[
+            {"list": []},
+            {"list": [{
+                "id": 42,
+                "name": "Shared trip",
+                "item_count": 1,
+                "sharing_info": {"passphrase": "shared-passphrase"},
+            }]},
+            {"list": [{
+                "id": 456,
+                "type": "photo",
+                "filename": "shared.jpg",
+                "additional": {"thumbnail": {
+                    "unit_id": 456,
+                    "cache_key": "shared-key",
+                    "xl": "ready",
+                }},
+            }]},
+        ])
+
+        selected = self.client.save_album("42", "shared_with_me", self.device_id)
+        photos = self.client.album_items(self.device_id)
+
+        self.assertEqual("shared-passphrase", selected["passphrase"])
+        self.assertEqual("shared.jpg", photos[0]["filename"])
+        shared_call = self.client._api.call_args_list[1]
+        self.assertEqual(
+            ("SYNO.Foto.Sharing.Misc", "list_shared_with_me_album"),
+            shared_call.args[:2],
+        )
+        self.assertEqual(
+            '["sharing_info"]',
+            shared_call.args[2]["additional"],
+        )
+        item_fields = self.client._api.call_args_list[2].args[2]
+        self.assertEqual("shared-passphrase", item_fields["passphrase"])
+        self.assertNotIn("album_id", item_fields)
+
+    def test_existing_shared_album_selection_refreshes_missing_passphrase(self):
+        app.write_device_json(self.device_id, "album_selection.json", {
+            "id": "42",
+            "name": "Shared trip",
+            "scope": "shared_with_me",
+        })
+        self.client._api = Mock(side_effect=[
+            {"list": []},
+            {"list": [{
+                "id": 42,
+                "name": "Shared trip",
+                "item_count": 1,
+                "passphrase": "shared-passphrase",
+            }]},
+        ])
+
+        selected = self.client.selected_source(self.device_id)
+
+        self.assertEqual("shared-passphrase", selected["passphrase"])
+        persisted = app.read_device_json(self.device_id, "album_selection.json")
+        self.assertEqual("shared-passphrase", persisted["passphrase"])
+
     def test_docker_missing_album_keeps_album_specific_error(self):
         self.client.auth_mode = "none"
         with self.assertRaisesRegex(
@@ -417,9 +478,9 @@ class NativePhotoSourceTests(unittest.TestCase):
         self.assertEqual("http://127.0.0.1:5000", client.base)
         self.assertIn("id=session-token", request.headers["Cookie"])
 
-    def test_missing_dsm_cookie_keeps_gallery_open_and_offers_dsm_link(self):
+    def test_missing_dsm_cookie_redirects_to_dsm_sign_in(self):
         old_url = os.environ.get("SYNOLOGY_URL")
-        os.environ["SYNOLOGY_URL"] = 'https://nas.example.test:5001/?next="unsafe"'
+        os.environ["SYNOLOGY_URL"] = "https://nas.example.test:5001"
         handler = object.__new__(app.Handler)
         handler._current_dsm_user = Mock(return_value=None)
         handler._dsm_auth_failure = "missing"
@@ -434,13 +495,32 @@ class NativePhotoSourceTests(unittest.TestCase):
                 os.environ["SYNOLOGY_URL"] = old_url
 
         self.assertFalse(result)
-        handler._redirect.assert_not_called()
-        status, body, content_type = handler._send.call_args.args
-        self.assertEqual(401, status)
-        self.assertEqual("text/html; charset=utf-8", content_type)
-        self.assertIn(b"Home Gallery needs your DSM session", body)
-        self.assertIn(b"Open DSM in another tab", body)
-        self.assertIn(b"&quot;unsafe&quot;", body)
+        handler._send.assert_not_called()
+        handler._redirect.assert_called_once_with(
+            "https://nas.example.test:5001/?launchApp=com.homegallery.native"
+        )
+
+    def test_invalid_dsm_cookie_redirects_to_dsm_sign_in(self):
+        old_url = os.environ.get("SYNOLOGY_URL")
+        os.environ["SYNOLOGY_URL"] = "https://nas.example.test:5001"
+        handler = object.__new__(app.Handler)
+        handler._current_dsm_user = Mock(return_value=None)
+        handler._dsm_auth_failure = "invalid"
+        handler._send = Mock(return_value=False)
+        handler._redirect = Mock()
+        try:
+            result = handler._require_auth("/settings")
+        finally:
+            if old_url is None:
+                os.environ.pop("SYNOLOGY_URL", None)
+            else:
+                os.environ["SYNOLOGY_URL"] = old_url
+
+        self.assertFalse(result)
+        handler._send.assert_not_called()
+        handler._redirect.assert_called_once_with(
+            "https://nas.example.test:5001/?launchApp=com.homegallery.native"
+        )
 
     def test_folder_photo_query_uses_selected_directory_recursively(self):
         app.write_device_json(self.device_id, "photo_source.json", {

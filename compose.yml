@@ -6,6 +6,8 @@ services:
     restart: unless-stopped
     env_file:
       - .env
+    environment:
+      HOME_GALLERY_BIND_ADDRESS: "0.0.0.0"
     ports:
       - "${HOME_GALLERY_BIND_ADDRESS:-127.0.0.1}:${HOME_GALLERY_PORT:-3080}:8080"
     volumes:
