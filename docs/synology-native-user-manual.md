@@ -59,9 +59,6 @@ Home Gallery is provided under the Apache License 2.0 without warranties to the
 maximum extent permitted by law. Support is available at
 `support@itdove.com` and GitHub Discussions.
 
-This notice does not exclude or limit any liability or rights that cannot legally
-be excluded or limited.
-
 ## First use
 
 1. Sign in to DSM as an intended user.
