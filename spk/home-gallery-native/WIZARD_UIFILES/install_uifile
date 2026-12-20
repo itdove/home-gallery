@@ -4,7 +4,7 @@
     "items": [
       {
         "type": "textfield",
-        "desc": "Enter the Home Gallery HTTPS reverse-proxy URL. Use the same DSM FQDN with a different HTTPS port, for example https://nas.example.net:7443. The installer does not create the rule: manually configure Control Panel > Login Portal > Advanced > Reverse Proxy with source HTTPS nas.example.net:7443 and destination HTTP 127.0.0.1:3081 (or the local port below), preserving the incoming Cookie header. In Control Panel > Security > Certificate > Settings, assign a trusted certificate covering the same DSM FQDN; a wildcard certificate is valid. This same-host setup lets the browser send the DSM session cookie. Enable Synology Photos and File Station for intended users and grant access to the photo folders they should browse.",
+        "desc": "Enter the Home Gallery HTTPS reverse-proxy URL. Use the same DSM FQDN with a different HTTPS port, for example https://nas.example.net:7443. The installer does not create this rule (the proxy rule): manually configure Control Panel > Login Portal > Advanced > Reverse Proxy with source HTTPS nas.example.net:7443 and destination HTTP 127.0.0.1:3081 (or the local port below), preserving the incoming Cookie header. In Control Panel > Security > Certificate > Settings, assign a trusted certificate covering the same DSM FQDN; a wildcard certificate is valid. This same-host setup lets the browser send the DSM session cookie. Enable Synology Photos and File Station for intended users, grant Synology Photos permissions, and grant access to the photo folders they should browse.",
         "subitems": [
           {
             "key": "wizard_home_gallery_url",
