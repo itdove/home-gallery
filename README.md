@@ -51,7 +51,7 @@ The separate [Synology launcher package](docs/synology-launcher.md) adds a **Hom
 
 ## Optional native Synology package
 
-The experimental [native Synology SPK](docs/synology-native-spk.md) runs Home Gallery as a DSM package service without Docker. The first build targets DSM 7 x86_64 models, including the DS218+ architecture family. It uses each signed-in DSM user's Synology Photos permissions, auto-detects DSM's HTTPS API port and calls the API over trusted HTTPS using DSM's hostname, defaults to the loopback-only local port `3081` for side-by-side testing, and leaves the Docker deployment untouched. The installer registers the selected TCP port with DSM and rejects ports already registered by DSM or held by a local service such as Docker.
+The experimental [native Synology SPK](docs/synology-native-spk.md) runs Home Gallery as a DSM package service without Docker. The first build targets DSM 7 x86_64 models, including the DS218+ architecture family. It uses each signed-in DSM user's Synology Photos permissions, auto-detects DSM's HTTPS API port and calls the API over trusted HTTPS using DSM's hostname, defaults to the loopback-only local port `3081` for side-by-side testing, and leaves the Docker deployment untouched. The installer registers the selected TCP port with DSM and rejects ports already registered by DSM or held by a local service such as Docker. See the [native SPK qualification matrix](docs/synology-native-spk-qualification.md) for lifecycle results and required hardware validation.
 
 1. Set up the DSM user and album access as described above.
 2. Create a deployment directory on the NAS, such as `/volume1/docker/home-gallery`, and copy `compose.image.yml` into it. The same file works on another Docker Compose host.
