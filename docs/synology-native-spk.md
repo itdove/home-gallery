@@ -16,6 +16,8 @@ bash scripts/build_native_runtime.sh 1.2.3 x86_64
 
 It writes `dist/homegallery-1.2.3-x86_64.spk`. A normal Linux-host PyInstaller build may require a newer glibc than DSM provides; use the script or the GitHub workflow.
 
+Use the [native SPK qualification matrix](synology-native-spk-qualification.md) to reproduce the host checks and complete the DSM hardware test procedure before expanding support.
+
 ## Per-user DSM and Photos access
 
 The native package uses the current DSM user's authenticated session for Synology Photos and File Station API requests. Users sign in to DSM, then open Home Gallery from the DSM desktop shortcut. Home Gallery does not store a shared Photos username/password; DSM applies that user's own permissions. Before testing, enable **Synology Photos** and **File Station** for each intended DSM user under **Control Panel → User & Group → Applications**, and grant read/list access to the relevant folders. On first use, the slideshow defaults to that user's **Personal Photos** root (Synology Photos folder ID `0`), including its subdirectories. In `/settings`, the user can choose an accessible album or browse File Station shared folders. The File Station browser shows directories and browser-native AVIF, BMP, GIF, JPEG, PNG, and WebP files; choosing a File Station folder displays those original files without Synology Photos thumbnail conversion. **Include subdirectories** is enabled by default for File Station selections and can be disabled to limit the slideshow to images directly inside the selected folder. DSM permissions still control which folders can be listed and downloaded.

@@ -46,6 +46,13 @@ class NativePackageMetadataTests(unittest.TestCase):
         self.assertIn("--sync-package-ui", script)
         self.assertIn('HOME_GALLERY_DSM_UI_CONFIG="${pkgdest}/ui/config"', script)
 
+    def test_start_script_loads_helpers_from_the_installed_script_directory(self):
+        script = START_STATUS_PATH.read_text(encoding="utf-8")
+
+        self.assertIn('script_dir=$(CDPATH= cd -- "$(dirname "$0")" && pwd)', script)
+        self.assertIn('port_script="${script_dir}/port-check"', script)
+        self.assertNotIn('port_script="${pkgdest}/scripts/port-check"', script)
+
 
 class NativePackagePortCheckTests(unittest.TestCase):
     def write_command(self, directory, name, output):

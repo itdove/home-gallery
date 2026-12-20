@@ -3,11 +3,12 @@ set -eu
 
 pkgdest="${SYNOPKG_PKGDEST:-/var/packages/homegallery/target}"
 pkgvar="${SYNOPKG_PKGVAR:-/var/packages/homegallery/var}"
+script_dir=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
 app_binary="${pkgdest}/bin/home-gallery"
 config_file="${pkgvar}/config.json"
 pid_file="${pkgvar}/home-gallery.pid"
 log_file="${pkgvar}/home-gallery.log"
-port_script="${pkgdest}/scripts/port-check"
+port_script="${script_dir}/port-check"
 protocol_file="${pkgdest}/port_conf/homegallery.sc"
 
 running() {
