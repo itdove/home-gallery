@@ -8,10 +8,10 @@ from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
-RESOURCE_PATH = ROOT / "spk" / "home-gallery-native" / "conf" / "resource"
-PROTOCOL_PATH = ROOT / "spk" / "home-gallery-native" / "port_conf" / "homegallery.sc"
-PORT_CHECK_PATH = ROOT / "spk" / "home-gallery-native" / "scripts" / "port-check"
-PREINST_PATH = ROOT / "spk" / "home-gallery-native" / "scripts" / "preinst"
+RESOURCE_PATH = ROOT / "skp" / "home-gallery" / "conf" / "resource"
+PROTOCOL_PATH = ROOT / "skp" / "home-gallery" / "port_conf" / "homegallery.sc"
+PORT_CHECK_PATH = ROOT / "skp" / "home-gallery" / "scripts" / "port-check"
+PREINST_PATH = ROOT / "skp" / "home-gallery" / "scripts" / "preinst"
 
 
 class NativePackageMetadataTests(unittest.TestCase):

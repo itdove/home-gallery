@@ -18,7 +18,7 @@ from build_launcher import add_tree, icon_png
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / "spk" / "home-gallery-native"
+SOURCE = ROOT / "skp" / "home-gallery"
 PACKAGE_NAME = "homegallery"
 VERSION_PATTERN = re.compile(r"^[0-9]+(?:\.[0-9]+){1,3}(?:-[0-9A-Za-z.-]+)?$")
 ELF_MACHINE = {"x86_64": 62, "aarch64": 183}
