@@ -8,6 +8,7 @@ import os
 import posixpath
 import random
 import re
+import socket
 import secrets
 import sys
 import tempfile
@@ -26,6 +27,9 @@ from jwt.exceptions import PyJWTError
 
 ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "static"
+PACKAGE_SETTINGS_PATH = "/package-settings"
+PACKAGE_SETTINGS_API_PATH = "/api/package-settings"
+PACKAGE_URL_PATTERN = re.compile(r"^https://[A-Za-z0-9.-]+:[0-9]{1,5}$")
 PACKAGE_CONFIG_ENV_KEYS = frozenset({
     "PORT",
     "HOME_GALLERY_BIND_ADDRESS",
@@ -62,15 +66,9 @@ PACKAGE_CONFIG_ENV_KEYS = frozenset({
 })
 
 
-def load_package_config():
-    config_path = os.getenv("HOME_GALLERY_CONFIG_FILE", "").strip()
-    if not config_path:
-        return
-    path = Path(config_path)
-    if not path.is_file():
-        return
+def read_package_configuration(path):
     try:
-        config = json.loads(path.read_text(encoding="utf-8"))
+        config = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise RuntimeError("Could not read the Home Gallery package configuration") from exc
     if not isinstance(config, dict):
@@ -78,7 +76,20 @@ def load_package_config():
     for name, value in config.items():
         if name not in PACKAGE_CONFIG_ENV_KEYS or not isinstance(value, str):
             raise RuntimeError("Home Gallery package configuration has an unsupported setting")
+    return config
+
+
+def load_package_config():
+    config_path = os.getenv("HOME_GALLERY_CONFIG_FILE", "").strip()
+    if not config_path:
+        return {}
+    path = Path(config_path)
+    if not path.is_file():
+        return {}
+    config = read_package_configuration(path)
+    for name, value in config.items():
         os.environ.setdefault(name, value)
+    return config
 
 
 load_package_config()
@@ -167,6 +178,102 @@ def normalized_origin(value):
         return parsed.scheme.lower(), parsed.hostname.lower(), port
     except ValueError:
         return None
+
+
+def validate_package_launch_url(value):
+    value = str(value or "").strip()
+    if not PACKAGE_URL_PATTERN.fullmatch(value):
+        raise ValueError(
+            "Home Gallery URL must be an HTTPS hostname with an explicit port, "
+            "for example https://nas.example.net:7443"
+        )
+    try:
+        parsed = urlsplit(value)
+        port = parsed.port
+    except ValueError as exc:
+        raise ValueError("Home Gallery URL has an invalid port") from exc
+    if not parsed.hostname or port is None or not 1 <= port <= 65535:
+        raise ValueError("Home Gallery URL has an invalid port")
+    return value
+
+
+def validate_package_port(value):
+    try:
+        port = int(str(value).strip())
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Home Gallery port must be a number between 1024 and 65535") from exc
+    if not 1024 <= port <= 65535:
+        raise ValueError("Home Gallery port must be between 1024 and 65535")
+    return port
+
+
+def package_port_available(port):
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        sock.bind(("127.0.0.1", port))
+    except OSError:
+        return False
+    finally:
+        sock.close()
+    return True
+
+
+def package_dsm_url(launch_url, current_url):
+    launch_parts = urlsplit(launch_url)
+    try:
+        current_port = urlsplit(current_url).port
+    except ValueError:
+        current_port = None
+    dsm_port = current_port or 5001
+    return "https://%s:%s" % (launch_parts.hostname, dsm_port)
+
+
+def atomic_write_json(path, value, mode):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    temporary_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=path.parent,
+            prefix=".%s-" % path.name,
+            delete=False,
+        ) as temporary:
+            json.dump(value, temporary, ensure_ascii=False, indent=2)
+            temporary.write("\n")
+            temporary_path = Path(temporary.name)
+        temporary_path.chmod(mode)
+        temporary_path.replace(path)
+        path.chmod(mode)
+    except OSError:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
+        raise
+
+
+def package_desktop_configuration(launch_url):
+    admin_url = launch_url.rstrip("/") + PACKAGE_SETTINGS_PATH
+    return {
+        ".url": {
+            "com.homegallery.native": {
+                "type": "url",
+                "icon": "images/icon_{0}.png",
+                "title": "Home Gallery",
+                "desc": "Open Home Gallery",
+                "url": launch_url,
+                "allUsers": True,
+            },
+            "com.homegallery.native.settings": {
+                "type": "url",
+                "icon": "images/icon_{0}.png",
+                "title": "Home Gallery Package Settings",
+                "desc": "Configure Home Gallery service settings",
+                "url": admin_url,
+                "allUsers": False,
+            },
+        }
+    }
 
 
 def validate_auth_configuration():
@@ -842,6 +949,44 @@ class SynologyPhotos:
         self._current_user = {"username": username[:200], "uid": str(uid)[:128]}
         return self._current_user
 
+    def current_user_is_admin(self):
+        if self.auth_mode != "dsm" or not self.dsm_cookie:
+            raise RuntimeError("A DSM session is required")
+        user = self.current_user()
+        data = self._api(
+            "SYNO.Core.User",
+            "list",
+            {
+                "type": "local",
+                "offset": 0,
+                "limit": 5000,
+                "sort_by": "name",
+                "sort_direction": "ASC",
+                "additional": json.dumps(["groups"]),
+            },
+        )
+        users = data.get("users", []) if isinstance(data, dict) else []
+        if not isinstance(users, list):
+            return False
+        entry = next(
+            (
+                candidate for candidate in users
+                if isinstance(candidate, dict) and candidate.get("name") == user["username"]
+            ),
+            None,
+        )
+        if not isinstance(entry, dict):
+            return False
+        if entry.get("is_admin") is True:
+            return True
+        groups = entry.get("groups", [])
+        if isinstance(groups, str):
+            groups = [groups]
+        return any(
+            isinstance(group, str) and group.casefold() == "administrators"
+            for group in groups
+        )
+
     def logout_dsm_session(self):
         """Invalidate the browser's DSM web session and release local state."""
         if self.auth_mode != "dsm" or not self.dsm_cookie:
@@ -883,7 +1028,7 @@ class SynologyPhotos:
                 "SYNO.Foto.Browse.Album,SYNO.Foto.Browse.Item,"
                 "SYNO.Foto.Browse.Folder,SYNO.Foto.Sharing.Misc,"
                 "SYNO.Foto.Thumbnail,SYNO.Foto.UserInfo,"
-                "SYNO.FileStation.List,SYNO.FileStation.Download"
+                "SYNO.FileStation.List,SYNO.FileStation.Download,SYNO.Core.User"
             ),
         }, api_context=("SYNO.API.Info", "query"))
         self.api_info = result
@@ -1885,6 +2030,28 @@ class Handler(BaseHTTPRequestHandler):
             self._redirect("/login")
         return False
 
+    def _require_package_admin(self, api=False):
+        if AUTH_MODE != "dsm":
+            if api:
+                self._send(404, json_bytes({"error": "Package settings are available only in the native DSM package"}),
+                           "application/json; charset=utf-8")
+            else:
+                self._send(404, b"Not found", "text/plain; charset=utf-8")
+            return False
+        try:
+            is_admin = self.photos.current_user_is_admin()
+        except Exception as exc:
+            LOG.info("Could not verify DSM administrator access (%s)", type(exc).__name__)
+            is_admin = False
+        if not is_admin:
+            if api:
+                self._send(403, json_bytes({"error": "DSM administrator access is required"}),
+                           "application/json; charset=utf-8")
+            else:
+                self._send(403, b"DSM administrator access is required", "text/plain; charset=utf-8")
+            return False
+        return True
+
     def _same_origin_post(self):
         expected_url = (
             os.getenv("HOME_GALLERY_LAUNCH_URL", "")
@@ -2105,6 +2272,22 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, body, "text/html; charset=utf-8")
             except OSError:
                 return self._send(500, b"Settings page is missing", "text/plain; charset=utf-8")
+        if path == PACKAGE_SETTINGS_PATH:
+            if not self._require_package_admin():
+                return
+            try:
+                body = (STATIC / "package-settings.html").read_bytes()
+                return self._send(200, body, "text/html; charset=utf-8")
+            except OSError:
+                return self._send(500, b"Package settings page is missing", "text/plain; charset=utf-8")
+        if path == PACKAGE_SETTINGS_API_PATH:
+            if not self._require_package_admin(api=True):
+                return
+            try:
+                return self._send(200, json_bytes(package_settings()), "application/json; charset=utf-8")
+            except (OSError, RuntimeError, ValueError):
+                return self._send(500, json_bytes({"error": "Could not read package settings"}),
+                                  "application/json; charset=utf-8")
         if path == "/api/config":
             settings = app_settings(self.profile_id)
             photo_source_selected = None
@@ -2305,6 +2488,23 @@ class Handler(BaseHTTPRequestHandler):
             return self._logout()
         if not self._require_auth(path):
             return
+        if path == PACKAGE_SETTINGS_API_PATH:
+            if not self._require_package_admin(api=True):
+                return
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if length < 0 or length > 8192:
+                    raise ValueError("Package settings request is too large")
+                payload = json.loads(self.rfile.read(length))
+                if not isinstance(payload, dict):
+                    raise ValueError("Package settings request must be a JSON object")
+                result = save_package_settings(payload.get("launch_url"), payload.get("port"))
+                return self._send(200, json_bytes(result), "application/json; charset=utf-8")
+            except ValueError as exc:
+                return self._send(400, json_bytes({"error": str(exc)}), "application/json; charset=utf-8")
+            except (OSError, RuntimeError):
+                return self._send(500, json_bytes({"error": "Could not save package settings"}),
+                                  "application/json; charset=utf-8")
         if path == "/api/album-selection":
             try:
                 length = min(int(self.headers.get("Content-Length", "0")), 4096)
@@ -2414,32 +2614,53 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, json_bytes({"error": str(exc)}), "application/json; charset=utf-8")
 
 
-def write_package_configuration():
+def write_desktop_configuration(launch_url, ui_config_path):
+    atomic_write_json(ui_config_path, package_desktop_configuration(launch_url), 0o644)
+
+
+def package_configuration_paths():
     config_path_value = os.getenv("HOME_GALLERY_CONFIG_FILE", "").strip()
     ui_config_path_value = os.getenv("HOME_GALLERY_DSM_UI_CONFIG", "").strip()
-    launch_url = os.getenv("HOME_GALLERY_LAUNCH_URL", "").strip()
-
     if not config_path_value or not ui_config_path_value:
         raise RuntimeError("Package configuration output paths are not set")
+    return Path(config_path_value), Path(ui_config_path_value)
+
+
+def package_settings():
+    config_path_value = os.getenv("HOME_GALLERY_CONFIG_FILE", "").strip()
+    if not config_path_value:
+        raise RuntimeError("Package configuration path is not set")
     config_path = Path(config_path_value)
-    ui_config_path = Path(ui_config_path_value)
+    config = read_package_configuration(config_path)
+    launch_url = validate_package_launch_url(config.get("HOME_GALLERY_LAUNCH_URL", ""))
+    port = validate_package_port(config.get("PORT", ""))
+    return {
+        "launch_url": launch_url,
+        "port": port,
+        "bind_address": config.get("HOME_GALLERY_BIND_ADDRESS", "127.0.0.1"),
+    }
+
+
+def save_package_settings(launch_url, port_value):
     if AUTH_MODE != "dsm":
         raise RuntimeError("The native Synology package requires DSM-session authentication")
-    launch_parts = urlsplit(launch_url)
-    if (
-        not normalized_origin(launch_url)
-        or launch_parts.path not in ("", "/")
-        or launch_parts.query
-        or launch_parts.fragment
-    ):
-        raise RuntimeError("Enter a valid HTTPS Home Gallery URL for the DSM shortcut")
-    if os.getenv("HOME_GALLERY_BIND_ADDRESS", "127.0.0.1") != "127.0.0.1":
-        raise RuntimeError("The native Home Gallery package must bind to 127.0.0.1")
-    if not 1024 <= PORT <= 65535:
-        raise RuntimeError("The Home Gallery port must be between 1024 and 65535")
-
-    validate_auth_configuration()
-    config = {name: os.environ[name] for name in PACKAGE_CONFIG_ENV_KEYS if name in os.environ}
+    config_path, ui_config_path = package_configuration_paths()
+    launch_url = validate_package_launch_url(launch_url)
+    port = validate_package_port(port_value)
+    config = read_package_configuration(config_path)
+    current_port = validate_package_port(config.get("PORT", ""))
+    if port != current_port and not package_port_available(port):
+        raise ValueError("The requested Home Gallery port is already in use")
+    current_url = config.get("HOME_GALLERY_LAUNCH_URL", "")
+    current_dsm_host = urlsplit(config.get("SYNOLOGY_URL", "")).hostname
+    launch_host = urlsplit(launch_url).hostname or ""
+    if current_dsm_host and launch_host.casefold() != current_dsm_host.casefold():
+        raise ValueError("Home Gallery URL must use the same hostname as DSM")
+    config["HOME_GALLERY_BIND_ADDRESS"] = "127.0.0.1"
+    config["HOME_GALLERY_LAUNCH_URL"] = launch_url
+    config["PORT"] = str(port)
+    config["SYNOLOGY_URL"] = package_dsm_url(launch_url, config.get("SYNOLOGY_URL", ""))
+    config["SYNOLOGY_API_URL"] = ""
     for name in (
         "SYNOLOGY_USERNAME",
         "SYNOLOGY_PASSWORD",
@@ -2452,47 +2673,59 @@ def write_package_configuration():
         "OIDC_ALLOWED_USERS",
     ):
         config.pop(name, None)
-    config_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    with tempfile.NamedTemporaryFile(
-        mode="w",
-        encoding="utf-8",
-        dir=config_path.parent,
-        prefix=".home-gallery-config-",
-        delete=False,
-    ) as temporary:
-        json.dump(config, temporary, ensure_ascii=False, sort_keys=True)
-        temporary.write("\n")
-        temporary_path = Path(temporary.name)
-    temporary_path.chmod(0o600)
-    temporary_path.replace(config_path)
-    config_path.chmod(0o600)
-
-    ui_config = {
-        ".url": {
-            "com.homegallery.native": {
-                "type": "url",
-                "icon": "images/icon_{0}.png",
-                "title": "Home Gallery",
-                "desc": "Open Home Gallery",
-                "url": launch_url,
-                "allUsers": True,
-            }
-        }
+    atomic_write_json(config_path, config, 0o600)
+    shortcut_synced = True
+    try:
+        write_desktop_configuration(launch_url, ui_config_path)
+    except OSError as exc:
+        # Package Center may keep target/ui root-owned. start-stop-status retries
+        # this write during the administrator's required package restart.
+        LOG.warning("Could not update the DSM desktop shortcut (%s)", type(exc).__name__)
+        shortcut_synced = False
+    return {
+        "launch_url": launch_url,
+        "port": port,
+        "bind_address": "127.0.0.1",
+        "restart_required": current_url != launch_url or current_port != port,
+        "shortcut_synced": shortcut_synced,
     }
-    ui_config_path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(
-        mode="w",
-        encoding="utf-8",
-        dir=ui_config_path.parent,
-        prefix=".home-gallery-ui-",
-        delete=False,
-    ) as temporary:
-        json.dump(ui_config, temporary, ensure_ascii=False, indent=2)
-        temporary.write("\n")
-        ui_temporary_path = Path(temporary.name)
-    ui_temporary_path.chmod(0o644)
-    ui_temporary_path.replace(ui_config_path)
-    ui_config_path.chmod(0o644)
+
+
+def sync_package_ui_configuration():
+    config_path, ui_config_path = package_configuration_paths()
+    config = read_package_configuration(config_path)
+    launch_url = validate_package_launch_url(config.get("HOME_GALLERY_LAUNCH_URL", ""))
+    write_desktop_configuration(launch_url, ui_config_path)
+    print("Home Gallery desktop configuration synchronized.")
+
+
+def write_package_configuration():
+    config_path, ui_config_path = package_configuration_paths()
+    launch_url = validate_package_launch_url(os.getenv("HOME_GALLERY_LAUNCH_URL", ""))
+    if AUTH_MODE != "dsm":
+        raise RuntimeError("The native Synology package requires DSM-session authentication")
+    if os.getenv("HOME_GALLERY_BIND_ADDRESS", "127.0.0.1") != "127.0.0.1":
+        raise RuntimeError("The native Home Gallery package must bind to 127.0.0.1")
+    validate_package_port(PORT)
+    validate_auth_configuration()
+    config = {name: os.environ[name] for name in PACKAGE_CONFIG_ENV_KEYS if name in os.environ}
+    config["HOME_GALLERY_LAUNCH_URL"] = launch_url
+    config["HOME_GALLERY_BIND_ADDRESS"] = "127.0.0.1"
+    config["PORT"] = str(PORT)
+    for name in (
+        "SYNOLOGY_USERNAME",
+        "SYNOLOGY_PASSWORD",
+        "AUTH_SESSION_SECONDS",
+        "OIDC_DISCOVERY_URL",
+        "OIDC_CLIENT_ID",
+        "OIDC_CLIENT_SECRET",
+        "OIDC_REDIRECT_URI",
+        "OIDC_SCOPES",
+        "OIDC_ALLOWED_USERS",
+    ):
+        config.pop(name, None)
+    atomic_write_json(config_path, config, 0o600)
+    write_desktop_configuration(launch_url, ui_config_path)
     print("Home Gallery package configuration saved.")
 
 
@@ -2518,5 +2751,7 @@ def run_server():
 if __name__ == "__main__":
     if sys.argv[1:] == ["--write-package-config"]:
         write_package_configuration()
+    elif sys.argv[1:] == ["--sync-package-ui"]:
+        sync_package_ui_configuration()
     else:
         run_server()

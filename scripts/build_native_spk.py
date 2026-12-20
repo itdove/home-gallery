@@ -182,13 +182,22 @@ def validate(package_path: Path, expected_version: str, arch: str) -> None:
             binary_member = payload_members.get("bin/home-gallery")
             if binary_member is None or not binary_member.isfile() or not binary_member.mode & 0o111:
                 raise ValueError("package.tgz is missing its executable bin/home-gallery")
-            for static_page in ("index.html", "settings.html"):
+            for static_page in ("index.html", "settings.html", "package-settings.html"):
                 if f"bin/_internal/static/{static_page}" not in payload_members:
                     raise ValueError(f"PyInstaller bundle is missing static/{static_page}")
             ui_config = payload.extractfile("ui/config")
             if ui_config is None:
                 raise ValueError("package.tgz is missing ui/config")
-            json.loads(ui_config.read())
+            ui_config_data = json.loads(ui_config.read())
+            settings_entry = ui_config_data.get(".url", {}).get("com.homegallery.native.settings", {})
+            settings_url = settings_entry.get("url") if isinstance(settings_entry, dict) else None
+            if (
+                not isinstance(settings_entry, dict)
+                or settings_entry.get("allUsers") is not False
+                or not isinstance(settings_url, str)
+                or not settings_url.rstrip("/").endswith("/package-settings")
+            ):
+                raise ValueError("ui/config must expose an administrator-only package settings shortcut")
             if not any(name.startswith("ui/images/icon_") for name in payload_members):
                 raise ValueError("package.tgz is missing DSM menu icons")
             protocol_file = payload.extractfile("port_conf/homegallery.sc")
