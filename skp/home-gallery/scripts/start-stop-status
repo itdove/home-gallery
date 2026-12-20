@@ -7,6 +7,8 @@ app_binary="${pkgdest}/bin/home-gallery"
 config_file="${pkgvar}/config.json"
 pid_file="${pkgvar}/home-gallery.pid"
 log_file="${pkgvar}/home-gallery.log"
+port_script="${pkgdest}/scripts/port-check"
+protocol_file="${pkgdest}/port_conf/homegallery.sc"
 
 running() {
     [ -f "$pid_file" ] || return 1
@@ -27,11 +29,23 @@ start() {
     if running; then
         return 0
     fi
+    [ -r "$port_script" ] || return 1
+    # Package settings are written by the service user. Apply root-owned DSM
+    # metadata and the desktop shortcut before launching the new listener.
+    . "$port_script"
+    selected_port=$(read_config_port "$config_file")
+    port_conflict_check "$selected_port" || return 1
+    write_port_protocol "$selected_port" "$protocol_file" || return 1
+    update_port_resource || return 1
+    HOME_GALLERY_CONFIG_FILE="$config_file" \
+    HOME_GALLERY_DSM_UI_CONFIG="${pkgdest}/ui/config" \
+        "$app_binary" --sync-package-ui >/dev/null 2>&1 || return 1
     rm -f "$pid_file"
     mkdir -p "$pkgvar/data"
     umask 077
     HOME_GALLERY_CONFIG_FILE="$config_file" \
     HOME_GALLERY_DATA_DIR="${pkgvar}/data" \
+    HOME_GALLERY_DSM_UI_CONFIG="${pkgdest}/ui/config" \
         nohup "$app_binary" >> "$log_file" 2>&1 </dev/null &
     pid=$!
     printf '%s\n' "$pid" > "$pid_file"

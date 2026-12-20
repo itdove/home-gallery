@@ -12,6 +12,8 @@ RESOURCE_PATH = ROOT / "skp" / "home-gallery" / "conf" / "resource"
 PROTOCOL_PATH = ROOT / "skp" / "home-gallery" / "port_conf" / "homegallery.sc"
 PORT_CHECK_PATH = ROOT / "skp" / "home-gallery" / "scripts" / "port-check"
 PREINST_PATH = ROOT / "skp" / "home-gallery" / "scripts" / "preinst"
+START_STATUS_PATH = ROOT / "skp" / "home-gallery" / "scripts" / "start-stop-status"
+UI_CONFIG_PATH = ROOT / "skp" / "home-gallery" / "ui" / "config"
 
 
 class NativePackageMetadataTests(unittest.TestCase):
@@ -28,6 +30,21 @@ class NativePackageMetadataTests(unittest.TestCase):
 
         self.assertIn('port_forward="no"', protocol)
         self.assertIn('dst.ports="3081/tcp"', protocol)
+
+    def test_desktop_settings_shortcut_is_administrator_only(self):
+        ui_config = json.loads(UI_CONFIG_PATH.read_text(encoding="utf-8"))
+        settings = ui_config[".url"]["com.homegallery.native.settings"]
+
+        self.assertFalse(settings["allUsers"])
+        self.assertTrue(settings["url"].endswith("/package-settings"))
+
+    def test_start_script_applies_root_owned_configuration_before_launch(self):
+        script = START_STATUS_PATH.read_text(encoding="utf-8")
+
+        self.assertIn("port_conflict_check", script)
+        self.assertIn("write_port_protocol", script)
+        self.assertIn("--sync-package-ui", script)
+        self.assertIn('HOME_GALLERY_DSM_UI_CONFIG="${pkgdest}/ui/config"', script)
 
 
 class NativePackagePortCheckTests(unittest.TestCase):
@@ -185,6 +202,111 @@ class NativePackageBindingTests(unittest.TestCase):
                 app.run_server()
 
         self.assertEqual(1, raised.exception.code)
+
+    def test_package_settings_update_package_config_and_desktop_shortcut(self):
+        app = self.app
+        names = ("AUTH_MODE", "HOME_GALLERY_CONFIG_FILE", "HOME_GALLERY_DSM_UI_CONFIG")
+        old_environment = {name: os.environ.get(name) for name in names}
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            config_path = root / "config.json"
+            ui_path = root / "ui" / "config"
+            config_path.write_text(json.dumps({
+                "AUTH_MODE": "dsm",
+                "HOME_GALLERY_BIND_ADDRESS": "127.0.0.1",
+                "HOME_GALLERY_LAUNCH_URL": "https://old.example.test:7443",
+                "PORT": "3081",
+                "SYNOLOGY_API_URL": "",
+                "SYNOLOGY_URL": "https://old.example.test:5001",
+            }), encoding="utf-8")
+            os.environ.update({
+                "AUTH_MODE": "dsm",
+                "HOME_GALLERY_CONFIG_FILE": str(config_path),
+                "HOME_GALLERY_DSM_UI_CONFIG": str(ui_path),
+            })
+            old_auth_mode = app.AUTH_MODE
+            app.AUTH_MODE = "dsm"
+            try:
+                result = app.save_package_settings("https://old.example.test:8443", "3081")
+            finally:
+                app.AUTH_MODE = old_auth_mode
+                for name, value in old_environment.items():
+                    if value is None:
+                        os.environ.pop(name, None)
+                    else:
+                        os.environ[name] = value
+
+            saved = json.loads(config_path.read_text(encoding="utf-8"))
+            shortcut = json.loads(ui_path.read_text(encoding="utf-8"))
+            self.assertTrue(result["restart_required"])
+            self.assertEqual("https://old.example.test:8443", saved["HOME_GALLERY_LAUNCH_URL"])
+            self.assertEqual("https://old.example.test:5001", saved["SYNOLOGY_URL"])
+            self.assertEqual("127.0.0.1", saved["HOME_GALLERY_BIND_ADDRESS"])
+            self.assertEqual("https://old.example.test:8443", shortcut[".url"]["com.homegallery.native"]["url"])
+            self.assertFalse(shortcut[".url"]["com.homegallery.native.settings"]["allUsers"])
+            self.assertFalse((root / "data").exists())
+
+    def test_package_settings_reject_invalid_and_busy_port(self):
+        app = self.app
+        names = ("AUTH_MODE", "HOME_GALLERY_CONFIG_FILE", "HOME_GALLERY_DSM_UI_CONFIG")
+        old_environment = {name: os.environ.get(name) for name in names}
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            config_path = root / "config.json"
+            config_path.write_text(json.dumps({
+                "AUTH_MODE": "dsm",
+                "HOME_GALLERY_BIND_ADDRESS": "0.0.0.0",
+                "HOME_GALLERY_LAUNCH_URL": "https://old.example.test:7443",
+                "PORT": "3081",
+                "SYNOLOGY_API_URL": "",
+                "SYNOLOGY_URL": "https://old.example.test:5001",
+            }), encoding="utf-8")
+            os.environ.update({
+                "AUTH_MODE": "dsm",
+                "HOME_GALLERY_CONFIG_FILE": str(config_path),
+                "HOME_GALLERY_DSM_UI_CONFIG": str(root / "ui" / "config"),
+            })
+            old_auth_mode = app.AUTH_MODE
+            app.AUTH_MODE = "dsm"
+            try:
+                with patch.object(app, "package_port_available", return_value=False):
+                    with self.assertRaisesRegex(ValueError, "already in use"):
+                        app.save_package_settings("https://old.example.test:8443", "43123")
+                with self.assertRaisesRegex(ValueError, "HTTPS hostname"):
+                    app.save_package_settings("http://new.example.test:8443", "3081")
+            finally:
+                app.AUTH_MODE = old_auth_mode
+                for name, value in old_environment.items():
+                    if value is None:
+                        os.environ.pop(name, None)
+                    else:
+                        os.environ[name] = value
+
+    def test_current_user_is_admin_requires_administrators_group(self):
+        app = self.app
+        client = object.__new__(app.SynologyPhotos)
+        client.auth_mode = "dsm"
+        client.dsm_cookie = "session"
+        client._current_user = {"username": "alice", "uid": "1000"}
+        client._api = lambda *args, **kwargs: {"users": [{"name": "alice", "groups": ["administrators"]}]}
+        self.assertTrue(client.current_user_is_admin())
+
+        client._api = lambda *args, **kwargs: {"users": [{"name": "alice", "groups": ["users"]}]}
+        self.assertFalse(client.current_user_is_admin())
+
+    def test_package_admin_guard_denies_non_admin_requests(self):
+        app = self.app
+        handler = object.__new__(app.Handler)
+        handler.photos = type("Photos", (), {"current_user_is_admin": lambda self: False})()
+        responses = []
+        handler._send = lambda status, *args, **kwargs: responses.append(status)
+        old_auth_mode = app.AUTH_MODE
+        app.AUTH_MODE = "dsm"
+        try:
+            self.assertFalse(handler._require_package_admin(api=True))
+        finally:
+            app.AUTH_MODE = old_auth_mode
+        self.assertEqual([403], responses)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Home Gallery Package Settings</title>
+  <style>
+    :root { color-scheme: light dark; font: 16px system-ui, sans-serif; }
+    body { margin: 0; background: #f3f6f8; color: #18222b; }
+    main { max-width: 42rem; margin: 8vh auto; padding: 2rem; background: #fff; border: 1px solid #d9e1e6; border-radius: 1rem; box-shadow: 0 1rem 3rem #18222b18; }
+    h1 { margin-top: 0; font-size: 1.6rem; }
+    p { line-height: 1.5; }
+    label { display: block; margin-top: 1.25rem; font-weight: 650; }
+    input { box-sizing: border-box; width: 100%; margin-top: .45rem; padding: .7rem .8rem; border: 1px solid #aab8c2; border-radius: .45rem; font: inherit; }
+    button { margin-top: 1.5rem; padding: .7rem 1rem; border: 0; border-radius: .45rem; background: #1769aa; color: #fff; font: inherit; font-weight: 650; cursor: pointer; }
+    button:disabled { opacity: .6; cursor: wait; }
+    .note { color: #4a5a65; font-size: .95rem; }
+    #status { min-height: 1.5rem; margin-top: 1rem; font-weight: 600; }
+    @media (prefers-color-scheme: dark) {
+      body { background: #10171c; color: #e7eef2; }
+      main { background: #182229; border-color: #33434e; }
+      input { background: #11191f; color: #e7eef2; border-color: #536774; }
+      .note { color: #b5c4cc; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Home Gallery Package Settings</h1>
+    <p class="note">Only DSM administrators can open this page. These are package-wide settings, not per-browser or per-user gallery settings.</p>
+    <form id="settings-form">
+      <label for="launch-url">DSM reverse-proxy URL</label>
+      <input id="launch-url" name="launch_url" type="url" inputmode="url" required placeholder="https://nas.example.net:7443">
+      <p class="note">Use the public HTTPS URL configured for the Home Gallery reverse proxy. The DSM desktop shortcut is updated when this value changes.</p>
+
+      <label for="port">Local listener port</label>
+      <input id="port" name="port" type="number" min="1024" max="65535" required>
+      <p class="note">Home Gallery always listens on 127.0.0.1. If the port changes, update the DSM reverse-proxy target and stop then start the package from Package Center.</p>
+
+      <button id="save" type="submit">Save package settings</button>
+      <div id="status" role="status" aria-live="polite"></div>
+    </form>
+  </main>
+  <script>
+    const form = document.getElementById("settings-form");
+    const launchUrl = document.getElementById("launch-url");
+    const port = document.getElementById("port");
+    const save = document.getElementById("save");
+    const status = document.getElementById("status");
+
+    function showStatus(message, error) {
+      status.textContent = message;
+      status.style.color = error ? "#b42318" : "#176b3a";
+    }
+
+    async function loadSettings() {
+      try {
+        const response = await fetch("/api/package-settings", { credentials: "same-origin" });
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload.error || "Could not load package settings");
+        launchUrl.value = payload.launch_url;
+        port.value = payload.port;
+      } catch (error) {
+        showStatus(error.message, true);
+      }
+    }
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      save.disabled = true;
+      showStatus("Saving package settings...", false);
+      try {
+        const response = await fetch("/api/package-settings", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ launch_url: launchUrl.value.trim(), port: port.value })
+        });
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload.error || "Could not save package settings");
+        const shortcut = payload.shortcut_synced
+          ? "The DSM desktop shortcut is synchronized."
+          : "The shortcut will synchronize when the package is restarted.";
+        const restart = payload.restart_required
+          ? "Stop and start Home Gallery in Package Center for the new service settings to take effect."
+          : "No package restart is required because the values did not change.";
+        showStatus(`${shortcut} ${restart}`, false);
+      } catch (error) {
+        showStatus(error.message, true);
+      } finally {
+        save.disabled = false;
+      }
+    });
+
+    loadSettings();
+  </script>
+</body>
+</html>
