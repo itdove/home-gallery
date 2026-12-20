@@ -21,8 +21,10 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "skp" / "home-gallery"
 PACKAGE_NAME = "homegallery"
 VERSION_PATTERN = re.compile(r"^[0-9]+(?:\.[0-9]+){1,3}(?:-[0-9A-Za-z.-]+)?$")
-ELF_MACHINE = {"x86_64": 62, "aarch64": 183}
+ELF_MACHINE = {"x86_64": 62}
 ICON_SIZES = (16, 24, 32, 48, 64, 72, 120, 256)
+PROJECT_URL = "https://github.com/itdove/home-gallery"
+SUPPORT_URL = f"{PROJECT_URL}/discussions"
 
 
 def add_directory_tree(source: Path, target: Path) -> None:
@@ -53,6 +55,8 @@ def build(version: str, arch: str, binary_dir: Path, output_dir: Path) -> Path:
             'displayname="Home Gallery"',
             'description="Photo slideshow dashboard for Synology Photos with embedded weather and news of the day."',
             'maintainer="itdove"',
+            f'maintainer_url="{PROJECT_URL}"',
+            f'support_url="{SUPPORT_URL}"',
             f'arch="{arch}"',
             'os_min_ver="7.0-40000"',
             'dsmuidir="ui"',
@@ -151,6 +155,11 @@ def validate(package_path: Path, expected_version: str, arch: str) -> None:
             raise ValueError("INFO must not include the legacy thirdparty field")
         for field in (
             f'version="{expected_version}"',
+            'displayname="Home Gallery"',
+            'description="Photo slideshow dashboard for Synology Photos with embedded weather and news of the day."',
+            'maintainer="itdove"',
+            f'maintainer_url="{PROJECT_URL}"',
+            f'support_url="{SUPPORT_URL}"',
             f'arch="{arch}"',
             'os_min_ver="7.0-40000"',
             'dsmuidir="ui"',
