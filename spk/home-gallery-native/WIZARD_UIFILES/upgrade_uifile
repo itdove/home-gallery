@@ -4,7 +4,7 @@
     "items": [
       {
         "type": "textfield",
-        "desc": "Optional: change the HTTPS address of the Home Gallery reverse proxy. Do not enter the DSM website address unless it is configured to proxy to Home Gallery. Example: https://nas.example.net:7443. The installer does not create the proxy rule; configure it in Control Panel > Login Portal > Advanced > Reverse Proxy to forward to http://127.0.0.1:3081. Ensure users have Synology Photos permission and read access to the photo folders they should browse. Leave blank to keep the current shortcut URL.",
+        "desc": "Optional: change the HTTPS address of the Home Gallery reverse proxy. Use the same DSM FQDN with an explicit HTTPS port, for example https://nas.example.net:7443. The installer does not create the proxy rule; configure Control Panel > Login Portal > Advanced > Reverse Proxy from that HTTPS source to HTTP 127.0.0.1:3081. Keep a trusted certificate assigned under Control Panel > Security > Certificate > Settings. If this field is left blank, the previous Home Gallery URL is retained unchanged.",
         "subitems": [
           {
             "key": "wizard_home_gallery_url",

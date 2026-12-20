@@ -842,6 +842,27 @@ class SynologyPhotos:
         self._current_user = {"username": username[:200], "uid": str(uid)[:128]}
         return self._current_user
 
+    def logout_dsm_session(self):
+        """Invalidate the browser's DSM web session and release local state."""
+        if self.auth_mode != "dsm" or not self.dsm_cookie:
+            return
+        try:
+            self._request_json(
+                self._url("auth.cgi"),
+                data={
+                    "api": "SYNO.API.Auth",
+                    "version": 3,
+                    "method": "logout",
+                    "session": "webui",
+                },
+                api_context=("SYNO.API.Auth", "logout"),
+            )
+        finally:
+            self.synotoken = None
+            self.dsm_cookie = None
+            self._current_user = None
+            self.session.cookies.clear()
+
     def _login(self):
         response = self._request_json(self._url("auth.cgi"), data={
             "api": "SYNO.API.Auth", "version": 3, "method": "login",
@@ -2004,6 +2025,18 @@ class Handler(BaseHTTPRequestHandler):
         return self._redirect("/", headers=[clear_state_cookie, session_cookie])
 
     def _logout(self):
+        if AUTH_MODE == "dsm":
+            dsm_cookie = self._unique_cookie_value("id")
+            if re.fullmatch(r"[A-Za-z0-9_-]{1,256}", dsm_cookie):
+                try:
+                    self.photos = photos.for_dsm_session(dsm_cookie)
+                    self.photos.logout_dsm_session()
+                except Exception as exc:
+                    LOG.info("Could not invalidate DSM session (%s)", safe_dsm_auth_failure_reason(exc))
+            expired_cookie = (
+                "id=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax; Secure"
+            )
+            return self._redirect("/", headers=[("Set-Cookie", expired_cookie)])
         if AUTH_MODE != "oidc":
             return self._send(404, b"Not found", "text/plain; charset=utf-8")
         session_id = self._cookie_value(AUTH_SESSION_COOKIE_NAME)
@@ -2066,7 +2099,7 @@ class Handler(BaseHTTPRequestHandler):
                 auth_controls = (
                     '<form class="auth-controls" method="post" action="/auth/logout">'
                     '<button class="secondary-button" type="submit">Sign out</button></form>'
-                    if AUTH_MODE == "oidc" else ""
+                    if AUTH_MODE in ("oidc", "dsm") else ""
                 )
                 body = page.replace("__HOME_GALLERY_AUTH_CONTROLS__", auth_controls).encode("utf-8")
                 return self._send(200, body, "text/html; charset=utf-8")

@@ -346,6 +346,19 @@ class NativePhotoSourceTests(unittest.TestCase):
         self.assertEqual(("SYNO.API.Auth", "token"), kwargs["api_context"])
         self.assertEqual("csrf-token", client.synotoken)
 
+    def test_dsm_logout_invalidates_webui_session(self):
+        self.client.dsm_cookie = "session-cookie"
+        self.client._request_json = Mock(return_value={})
+
+        self.client.logout_dsm_session()
+
+        self.client._request_json.assert_called_once()
+        kwargs = self.client._request_json.call_args.kwargs
+        self.assertEqual("SYNO.API.Auth", kwargs["data"]["api"])
+        self.assertEqual("logout", kwargs["data"]["method"])
+        self.assertEqual("webui", kwargs["data"]["session"])
+        self.assertIsNone(self.client.dsm_cookie)
+
     def test_synology_api_requests_send_same_origin_referer(self):
         response = Mock()
         response.status_code = 200
