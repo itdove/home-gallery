@@ -2,6 +2,9 @@
 set -eu
 umask 077
 
+script_dir=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
+. "$script_dir/port-check"
+
 fail() {
     if [ -n "${SYNOPKG_TEMP_LOGFILE:-}" ]; then
         printf '%s\n' "$1" >> "$SYNOPKG_TEMP_LOGFILE"
@@ -16,6 +19,7 @@ pkgvar="${SYNOPKG_PKGVAR:-/var/packages/homegallery/var}"
 config_file="${pkgvar}/config.json"
 ui_config="${pkgdest}/ui/config"
 app_binary="${pkgdest}/bin/home-gallery"
+protocol_file="${pkgdest}/port_conf/homegallery.sc"
 
 get_dsm_port() {
     key="$1"
@@ -40,6 +44,13 @@ get_dsm_port() {
 
 mkdir -p "$pkgvar"
 
+selected_port="${wizard_port:-}"
+if [ -z "$selected_port" ] && [ "${SYNOPKG_PKG_STATUS:-INSTALL}" = "UPGRADE" ]; then
+    selected_port="$(read_config_port "$config_file")"
+fi
+selected_port="${selected_port:-3081}"
+port_conflict_check "$selected_port"
+
 case "${SYNOPKG_PKG_STATUS:-INSTALL}" in
     INSTALL)
         # A reinstall may preserve package data from an older prototype. The
@@ -55,7 +66,7 @@ case "${SYNOPKG_PKG_STATUS:-INSTALL}" in
             HOME_GALLERY_DSM_UI_CONFIG="$ui_config" \
             HOME_GALLERY_LAUNCH_URL="${wizard_home_gallery_url:-}" \
             HOME_GALLERY_BIND_ADDRESS="${wizard_bind_address:-127.0.0.1}" \
-            PORT="${wizard_port:-3081}" \
+            PORT="$selected_port" \
             SYNOLOGY_URL="https://${gallery_host}:${dsm_https_port}" \
             SYNOLOGY_API_URL="" \
             SYNOLOGY_API_PREFIX=/webapi \
@@ -77,6 +88,7 @@ case "${SYNOPKG_PKG_STATUS:-INSTALL}" in
                 HOME_GALLERY_CONFIG_FILE="$config_file" \
                 HOME_GALLERY_DSM_UI_CONFIG="$ui_config" \
                 HOME_GALLERY_LAUNCH_URL="$wizard_home_gallery_url" \
+                PORT="$selected_port" \
                 SYNOLOGY_URL="https://${gallery_host}:${dsm_https_port}" \
                 SYNOLOGY_API_URL="" \
                 AUTH_MODE=dsm \
@@ -88,6 +100,7 @@ case "${SYNOPKG_PKG_STATUS:-INSTALL}" in
             if ! \
                 HOME_GALLERY_CONFIG_FILE="$config_file" \
                 HOME_GALLERY_DSM_UI_CONFIG="$ui_config" \
+                PORT="$selected_port" \
                 SYNOLOGY_API_URL="" \
                 AUTH_MODE=dsm \
                 "$app_binary" --write-package-config > "${pkgvar}/install.log" 2>&1
@@ -97,5 +110,8 @@ case "${SYNOPKG_PKG_STATUS:-INSTALL}" in
         fi
         ;;
 esac
+
+write_port_protocol "$selected_port" "$protocol_file"
+update_port_resource
 
 exit 0

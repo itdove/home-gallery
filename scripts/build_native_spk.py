@@ -67,6 +67,7 @@ def build(version: str, arch: str, binary_dir: Path, output_dir: Path) -> Path:
         (payload / "bin").mkdir(parents=True)
         add_directory_tree(binary_dir, payload / "bin")
         add_directory_tree(SOURCE / "ui", payload / "ui")
+        add_directory_tree(SOURCE / "port_conf", payload / "port_conf")
         (payload / "ui" / "images").mkdir(parents=True, exist_ok=True)
         for size in ICON_SIZES:
             (payload / "ui" / "images" / f"icon_{size}.png").write_bytes(icon_png(size))
@@ -99,8 +100,13 @@ def build(version: str, arch: str, binary_dir: Path, output_dir: Path) -> Path:
         privilege = json.loads(privilege_data)
         if privilege.get("defaults", {}).get("run-as") != "package":
             raise ValueError("conf/privilege must declare defaults.run-as as package")
+        resource_data = (SOURCE / "conf" / "resource").read_bytes()
+        resource = json.loads(resource_data)
+        if resource.get("port-config", {}).get("protocol-file") != "port_conf/homegallery.sc":
+            raise ValueError("conf/resource must declare the Home Gallery port protocol file")
         (outer / "conf").mkdir()
         (outer / "conf" / "privilege").write_bytes(privilege_data)
+        (outer / "conf" / "resource").write_bytes(resource_data)
 
         scripts_dir = outer / "scripts"
         scripts_dir.mkdir()
@@ -130,6 +136,7 @@ def validate(package_path: Path, expected_version: str, arch: str) -> None:
             "WIZARD_UIFILES/install_uifile",
             "WIZARD_UIFILES/upgrade_uifile",
             "conf/privilege",
+            "conf/resource",
             "scripts/postinst",
             "scripts/start-stop-status",
         }
@@ -157,6 +164,11 @@ def validate(package_path: Path, expected_version: str, arch: str) -> None:
         privilege = json.loads(privilege_file.read())
         if privilege.get("defaults", {}).get("run-as") != "package":
             raise ValueError("SPK must declare defaults.run-as as package")
+        resource_file = spk.extractfile("conf/resource")
+        assert resource_file is not None
+        resource = json.loads(resource_file.read())
+        if resource.get("port-config", {}).get("protocol-file") != "port_conf/homegallery.sc":
+            raise ValueError("SPK must declare the Home Gallery port protocol file")
         license_file = spk.extractfile("LICENSE")
         assert license_file is not None
         license_text = license_file.read().decode()
@@ -179,6 +191,16 @@ def validate(package_path: Path, expected_version: str, arch: str) -> None:
             json.loads(ui_config.read())
             if not any(name.startswith("ui/images/icon_") for name in payload_members):
                 raise ValueError("package.tgz is missing DSM menu icons")
+            protocol_file = payload.extractfile("port_conf/homegallery.sc")
+            if protocol_file is None:
+                raise ValueError("package.tgz is missing the Home Gallery port protocol file")
+            protocol_text = protocol_file.read().decode()
+            if (
+                'title="Home Gallery"' not in protocol_text
+                or 'port_forward="no"' not in protocol_text
+                or 'dst.ports="3081/tcp"' not in protocol_text
+            ):
+                raise ValueError("Home Gallery port protocol file must default to TCP port 3081")
 
             binary_file = payload.extractfile("bin/home-gallery")
             assert binary_file is not None
@@ -224,8 +246,8 @@ def validate(package_path: Path, expected_version: str, arch: str) -> None:
             for item in step["items"]
             for subitem in item.get("subitems", [])
         ]
-        if upgrade_keys != ["wizard_home_gallery_url"]:
-            raise ValueError("Upgrade wizard must offer only the optional Gallery URL update")
+        if upgrade_keys != ["wizard_home_gallery_url", "wizard_port"]:
+            raise ValueError("Upgrade wizard must offer only optional Gallery URL and local port updates")
         upgrade_description = " ".join(
             item.get("desc", "")
             for step in upgrade_wizard

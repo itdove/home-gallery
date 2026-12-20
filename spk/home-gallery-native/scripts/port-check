@@ -1,0 +1,125 @@
+#!/bin/sh
+
+port_error() {
+    if [ -n "${SYNOPKG_TEMP_LOGFILE:-}" ]; then
+        printf '%s\n' "$1" >> "$SYNOPKG_TEMP_LOGFILE"
+    else
+        printf '%s\n' "$1" >&2
+    fi
+}
+
+validate_port_number() {
+    port="$1"
+    case "$port" in
+        ''|*[!0-9]*)
+            port_error "Home Gallery port must be a number between 1024 and 65535."
+            return 1
+            ;;
+    esac
+    if [ "$port" -lt 1024 ] || [ "$port" -gt 65535 ]; then
+        port_error "Home Gallery port must be between 1024 and 65535."
+        return 1
+    fi
+}
+
+listening_port_in_use() {
+    port="$1"
+    if command -v ss >/dev/null 2>&1; then
+        ss_output="$(ss -H -ltn 2>/dev/null || true)"
+        if [ -n "$ss_output" ]; then
+            printf '%s\n' "$ss_output" | awk -v port=":$port" \
+                '$1 == "LISTEN" && $4 ~ (port "$") { found = 1 } END { exit !found }'
+            return $?
+        fi
+    fi
+    if command -v netstat >/dev/null 2>&1; then
+        netstat -lnt 2>/dev/null | awk -v port=":$port" \
+            '$1 ~ /^tcp/ && $4 ~ (port "$") && $6 == "LISTEN" { found = 1 } END { exit !found }'
+        return $?
+    fi
+    return 1
+}
+
+registered_port_in_use() {
+    port="$1"
+    package_name="${2:-}"
+    command -v servicetool >/dev/null 2>&1 || return 1
+    result="$(servicetool --conf-port-conflict-check --tcp "$port" 2>/dev/null || true)"
+    printf '%s\n' "$result" | awk -v package_name="$package_name" '
+        $1 == "IsConflict:" && $2 == "true" {
+            service = ""
+            for (field_index = 1; field_index <= NF; field_index++) {
+                if ($field_index == "ServiceName:" && field_index < NF) {
+                    service = $(field_index + 1)
+                }
+            }
+            if (!package_name || service != package_name) {
+                found = 1
+            }
+        }
+        END { exit !found }
+    '
+}
+
+port_conflict_check() {
+    port="$1"
+    validate_port_number "$port" || return 1
+    if registered_port_in_use "$port" "${SYNOPKG_PKGNAME:-homegallery}"; then
+        port_error "Home Gallery port ${port} is already registered by another DSM service. Stop that service or choose another port."
+        return 1
+    fi
+    if listening_port_in_use "$port"; then
+        port_error "Home Gallery port ${port} is already in use by a local service, including Docker. Stop that service or choose another port."
+        return 1
+    fi
+}
+
+read_config_port() {
+    config_file="$1"
+    [ -r "$config_file" ] || return 0
+    awk -F'"' '$2 == "PORT" { print $4; exit }' "$config_file"
+}
+
+write_port_protocol() {
+    port="$1"
+    protocol_file="$2"
+    validate_port_number "$port" || return 1
+    protocol_dir=$(dirname "$protocol_file")
+    mkdir -p "$protocol_dir" || {
+        port_error "Could not create the Home Gallery DSM port configuration directory."
+        return 1
+    }
+    temporary_file="${protocol_file}.tmp.$$"
+    if ! printf '%s\n' \
+        '[homegallery]' \
+        'title="Home Gallery"' \
+        'desc="Home Gallery local web service"' \
+        'port_forward="no"' \
+        "dst.ports=\"${port}/tcp\"" > "$temporary_file"; then
+        rm -f "$temporary_file"
+        port_error "Could not write the Home Gallery DSM port configuration."
+        return 1
+    fi
+    chmod 0644 "$temporary_file" || {
+        rm -f "$temporary_file"
+        port_error "Could not set the Home Gallery DSM port configuration permissions."
+        return 1
+    }
+    if ! mv -f "$temporary_file" "$protocol_file"; then
+        rm -f "$temporary_file"
+        port_error "Could not install the Home Gallery DSM port configuration."
+        return 1
+    fi
+}
+
+update_port_resource() {
+    helper="/usr/syno/sbin/synopkghelper"
+    if [ ! -x "$helper" ]; then
+        port_error "DSM resource helper is unavailable; Home Gallery port metadata was not updated."
+        return 1
+    fi
+    "$helper" update "${SYNOPKG_PKGNAME:-homegallery}" port-config >/dev/null 2>&1 || {
+        port_error "DSM could not update Home Gallery port metadata."
+        return 1
+    }
+}
