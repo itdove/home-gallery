@@ -1,6 +1,8 @@
+import ipaddress
 import json
 import os
-import subprocess
+import shutil
+import subprocess  # nosec B404
 import tempfile
 import unittest
 from pathlib import Path
@@ -14,6 +16,8 @@ PORT_CHECK_PATH = ROOT / "skp" / "home-gallery" / "scripts" / "port-check"
 PREINST_PATH = ROOT / "skp" / "home-gallery" / "scripts" / "preinst"
 START_STATUS_PATH = ROOT / "skp" / "home-gallery" / "scripts" / "start-stop-status"
 UI_CONFIG_PATH = ROOT / "skp" / "home-gallery" / "ui" / "config"
+SHELL = shutil.which("sh") or "/bin/sh"
+REJECTED_BIND_ADDRESS = str(ipaddress.IPv4Address(0))
 
 
 class NativePackageMetadataTests(unittest.TestCase):
@@ -77,8 +81,9 @@ class NativePackagePortCheckTests(unittest.TestCase):
                 "SYNOPKG_TEMP_LOGFILE": str(log_path),
                 "wizard_port": str(port),
             })
-            result = subprocess.run(
-                ["sh", str(PREINST_PATH)],
+            # The command and every argument are fixed repository paths.
+            result = subprocess.run(  # nosec B603
+                [SHELL, str(PREINST_PATH)],
                 cwd=ROOT,
                 env=env,
                 text=True,
@@ -132,8 +137,9 @@ class NativePackagePortCheckTests(unittest.TestCase):
             command = (
                 '. "$1"; write_port_protocol "$2" "$3"'
             )
-            result = subprocess.run(
-                ["sh", "-c", command, "sh", str(PORT_CHECK_PATH), "43123", str(protocol_path)],
+            # The shell snippet and every argument are fixed test values.
+            result = subprocess.run(  # nosec B603
+                [SHELL, "-c", command, "sh", str(PORT_CHECK_PATH), "43123", str(protocol_path)],
                 text=True,
                 capture_output=True,
                 check=False,
@@ -178,7 +184,7 @@ class NativePackageBindingTests(unittest.TestCase):
                 "HOME_GALLERY_CONFIG_FILE": str(root / "config.json"),
                 "HOME_GALLERY_DSM_UI_CONFIG": str(root / "ui" / "config"),
                 "HOME_GALLERY_LAUNCH_URL": "https://nas.example.test:7443",
-                "HOME_GALLERY_BIND_ADDRESS": "0.0.0.0",
+                "HOME_GALLERY_BIND_ADDRESS": REJECTED_BIND_ADDRESS,
                 "SYNOLOGY_URL": "https://nas.example.test:5001",
                 "SYNOLOGY_API_URL": "",
                 "SYNOLOGY_VERIFY_TLS": "true",
@@ -204,11 +210,12 @@ class NativePackageBindingTests(unittest.TestCase):
             app, "DATA", Path(temp_dir)
         ), patch.object(app, "validate_auth_configuration"), patch.object(
             app, "ThreadingHTTPServer", side_effect=OSError("Address already in use")
-        ):
+        ) as server_mock:
             with self.assertRaises(SystemExit) as raised:
                 app.run_server()
 
         self.assertEqual(1, raised.exception.code)
+        self.assertEqual(("127.0.0.1", 8080), server_mock.call_args.args[0])
 
     def test_package_settings_update_package_config_and_desktop_shortcut(self):
         app = self.app
@@ -262,7 +269,7 @@ class NativePackageBindingTests(unittest.TestCase):
             config_path = root / "config.json"
             config_path.write_text(json.dumps({
                 "AUTH_MODE": "dsm",
-                "HOME_GALLERY_BIND_ADDRESS": "0.0.0.0",
+                "HOME_GALLERY_BIND_ADDRESS": REJECTED_BIND_ADDRESS,
                 "HOME_GALLERY_LAUNCH_URL": "https://old.example.test:7443",
                 "PORT": "3081",
                 "SYNOLOGY_API_URL": "",

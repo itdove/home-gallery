@@ -38,6 +38,13 @@ def add_directory_tree(source: Path, target: Path) -> None:
             shutil.copy2(path, destination)
 
 
+def extract_required(archive, name):
+    extracted = archive.extractfile(name)
+    if extracted is None:
+        raise ValueError(f"SPK is missing required entry: {name}")
+    return extracted
+
+
 def build(version: str, arch: str, binary_dir: Path, output_dir: Path) -> Path:
     if not VERSION_PATTERN.fullmatch(version):
         raise ValueError("version must look like 1.2.3 or 1.2.3-rc.1")
@@ -148,8 +155,7 @@ def validate(package_path: Path, expected_version: str, arch: str) -> None:
         if missing:
             raise ValueError(f"SPK is missing required entries: {', '.join(sorted(missing))}")
 
-        info_file = spk.extractfile("INFO")
-        assert info_file is not None
+        info_file = extract_required(spk, "INFO")
         info_text = info_file.read().decode()
         if 'thirdparty=' in info_text:
             raise ValueError("INFO must not include the legacy thirdparty field")
@@ -168,24 +174,20 @@ def validate(package_path: Path, expected_version: str, arch: str) -> None:
             if field not in info_text:
                 raise ValueError(f"INFO is missing {field}")
 
-        privilege_file = spk.extractfile("conf/privilege")
-        assert privilege_file is not None
+        privilege_file = extract_required(spk, "conf/privilege")
         privilege = json.loads(privilege_file.read())
         if privilege.get("defaults", {}).get("run-as") != "package":
             raise ValueError("SPK must declare defaults.run-as as package")
-        resource_file = spk.extractfile("conf/resource")
-        assert resource_file is not None
+        resource_file = extract_required(spk, "conf/resource")
         resource = json.loads(resource_file.read())
         if resource.get("port-config", {}).get("protocol-file") != "port_conf/homegallery.sc":
             raise ValueError("SPK must declare the Home Gallery port protocol file")
-        license_file = spk.extractfile("LICENSE")
-        assert license_file is not None
+        license_file = extract_required(spk, "LICENSE")
         license_text = license_file.read().decode()
         if "Apache License" not in license_text or "Version 2.0" not in license_text:
             raise ValueError("SPK LICENSE must contain the Apache License, Version 2.0")
 
-        package_tgz_file = spk.extractfile("package.tgz")
-        assert package_tgz_file is not None
+        package_tgz_file = extract_required(spk, "package.tgz")
         with tarfile.open(fileobj=io.BytesIO(package_tgz_file.read()), mode="r:gz") as payload:
             payload_members = {member.name: member for member in payload.getmembers()}
             binary_member = payload_members.get("bin/home-gallery")
@@ -220,14 +222,12 @@ def validate(package_path: Path, expected_version: str, arch: str) -> None:
             ):
                 raise ValueError("Home Gallery port protocol file must default to TCP port 3081")
 
-            binary_file = payload.extractfile("bin/home-gallery")
-            assert binary_file is not None
+            binary_file = extract_required(payload, "bin/home-gallery")
             elf = binary_file.read(20)
             if elf[:4] != b"\x7fELF" or struct.unpack("<H", elf[18:20])[0] != ELF_MACHINE[arch]:
                 raise ValueError(f"Executable does not match the declared {arch} architecture")
 
-        wizard_file = spk.extractfile("WIZARD_UIFILES/install_uifile")
-        assert wizard_file is not None
+        wizard_file = extract_required(spk, "WIZARD_UIFILES/install_uifile")
         wizard = json.loads(wizard_file.read())
         wizard_description = " ".join(
             item.get("desc", "")
@@ -255,8 +255,7 @@ def validate(package_path: Path, expected_version: str, arch: str) -> None:
         }
         if not required_wizard_keys.issubset(keys):
             raise ValueError("Install wizard is missing required DSM-session settings")
-        upgrade_wizard_file = spk.extractfile("WIZARD_UIFILES/upgrade_uifile")
-        assert upgrade_wizard_file is not None
+        upgrade_wizard_file = extract_required(spk, "WIZARD_UIFILES/upgrade_uifile")
         upgrade_wizard = json.loads(upgrade_wizard_file.read())
         upgrade_keys = [
             subitem["key"]
@@ -290,8 +289,7 @@ def validate(package_path: Path, expected_version: str, arch: str) -> None:
         if forbidden_wizard_keys.intersection(keys):
             raise ValueError("Native SPK must not request shared DSM or OIDC credentials")
 
-        postinst_file = spk.extractfile("scripts/postinst")
-        assert postinst_file is not None
+        postinst_file = extract_required(spk, "scripts/postinst")
         postinst = postinst_file.read().decode()
         if (
             "AUTH_MODE=dsm" not in postinst

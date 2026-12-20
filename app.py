@@ -6,7 +6,6 @@ import json
 import logging
 import os
 import posixpath
-import random
 import re
 import socket
 import secrets
@@ -16,7 +15,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, quote_plus, urlencode, urlsplit
+from urllib.parse import parse_qs, quote_plus, urlencode, urlsplit, urlunsplit
 
 import jwt
 import requests
@@ -1297,16 +1296,32 @@ class SynologyPhotos:
             ("personal", "SYNO.Foto.Browse.Album", "list"),
             ("shared_with_me", "SYNO.Foto.Sharing.Misc", "list_shared_with_me_album"),
         ):
-            data = self._api(api_name, method, {"offset": 0, "limit": 1000})
+            fields = {"offset": 0, "limit": 1000}
+            if scope == "shared_with_me":
+                # Shared albums are exposed by the sharing API and their items
+                # can only be listed with the album passphrase, not its ID.
+                fields["additional"] = json.dumps(["sharing_info"])
+            data = self._api(api_name, method, fields)
             for album in data.get("list", []):
                 album_id = album.get("id")
                 name = album.get("name") or album.get("album_name") or ""
                 if album_id is None or not name:
                     continue
+                sharing_info = album.get("sharing_info")
+                passphrase = album.get("passphrase")
+                if not isinstance(passphrase, str) or not passphrase:
+                    passphrase = (
+                        sharing_info.get("passphrase")
+                        if isinstance(sharing_info, dict)
+                        else None
+                    )
+                if scope == "shared_with_me" and (
+                    not isinstance(passphrase, str) or not passphrase
+                ):
+                    continue
                 result.append({"id": str(album_id), "name": str(name), "scope": scope,
                                "item_count": album.get("item_count", album.get("count")),
-                               "passphrase": album.get("passphrase") or
-                                   (album.get("sharing_info") or {}).get("passphrase")})
+                               "passphrase": passphrase})
         return sorted(result, key=lambda item: (item["name"].casefold(), item["scope"]))
 
     def list_folders(self, parent_id="0"):
@@ -1495,6 +1510,36 @@ class SynologyPhotos:
             raise RuntimeError("Configured album not found or ambiguous. Albums visible: " + available)
         return matches[0]
 
+    def _refresh_shared_album_selection(self, device_id, selected):
+        passphrase = selected.get("passphrase")
+        if selected.get("scope") != "shared_with_me" or (
+            isinstance(passphrase, str) and passphrase
+        ):
+            return selected
+        try:
+            refreshed = next(
+                (
+                    album for album in self.list_albums()
+                    if album["scope"] == "shared_with_me" and album["id"] == str(selected["id"])
+                ),
+                None,
+            )
+        except Exception:
+            return selected
+        if not refreshed:
+            return selected
+        write_device_json(device_id, "album_selection.json", refreshed)
+        if self.auth_mode == "dsm":
+            write_device_json(device_id, "photo_source.json", {
+                "type": "album",
+                "id": refreshed["id"],
+                "name": refreshed["name"],
+                "scope": refreshed["scope"],
+                "item_count": refreshed.get("item_count"),
+                "passphrase": refreshed.get("passphrase"),
+            })
+        return refreshed
+
     def selected_source(self, device_id):
         if self.auth_mode == "dsm":
             selected = read_device_json(device_id, "photo_source.json")
@@ -1525,6 +1570,7 @@ class SynologyPhotos:
                     }
             album = read_device_json(device_id, "album_selection.json")
             if album.get("id") and album.get("scope") in ("personal", "shared_with_me"):
+                album = self._refresh_shared_album_selection(device_id, album)
                 return {"type": "album", **album}
             if self.album_name:
                 return {"type": "album", **self.selected_album(device_id)}
@@ -2006,24 +2052,18 @@ class Handler(BaseHTTPRequestHandler):
         return session
 
     def _dsm_sign_in_page(self):
-        dsm_url = html.escape(os.getenv("SYNOLOGY_URL", ""), quote=True)
-        body = (
-            "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\">"
-            "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
-            "<title>Sign in to DSM - Home Gallery</title>"
-            "<body style=\"font:16px system-ui,sans-serif;max-width:38rem;"
-            "margin:12vh auto;padding:0 1.25rem;color:#17212b\">"
-            "<h1>Home Gallery needs your DSM session</h1>"
-            "<p>Home Gallery did not receive a valid DSM session cookie. "
-            "Open DSM in another tab, sign in, then return here and try again. "
-            "If you are already signed in, check that the DSM reverse proxy "
-            "forwards the browser's Cookie header and that both URLs use the "
-            "same hostname.</p>"
-            "<p><a href=\"%s\" target=\"_blank\" rel=\"noopener\">Open DSM</a></p>"
-            "<p><a href=\"/\">Try Home Gallery again</a></p>"
-            "</body></html>"
-        ) % dsm_url
-        return self._send(401, body.encode("utf-8"), "text/html; charset=utf-8")
+        # DSM owns the sign-in experience. The configured URL is validated at
+        # startup and is the same host required for DSM cookie forwarding.
+        dsm_url = os.getenv("SYNOLOGY_URL", "").strip()
+        parts = urlsplit(dsm_url)
+        sign_in_url = urlunsplit((
+            parts.scheme,
+            parts.netloc,
+            parts.path or "/",
+            urlencode({"launchApp": "com.homegallery.native"}),
+            "",
+        ))
+        return self._redirect(sign_in_url)
 
     def _require_auth(self, path):
         if AUTH_MODE == "dsm":
@@ -2272,28 +2312,39 @@ class Handler(BaseHTTPRequestHandler):
             return self._oidc_callback()
         if not self._require_auth(path):
             return
+        logout_control = (
+            '<form method="post" action="/auth/logout">'
+            '<button id="logout-button" class="action-button icon-button" type="submit" '
+            'aria-label="Sign out of DSM" title="Sign out of DSM">'
+            '<svg viewBox="0 0 24 24" role="img" aria-hidden="true">'
+            '<path d="M14 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21H14" '
+            'fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>'
+            '<path d="M11 12h9m0 0-3.5-3.5M20 12l-3.5 3.5" fill="none" '
+            'stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>'
+            '</svg></button></form>'
+            if AUTH_MODE in ("oidc", "dsm") else ""
+        )
         if path == "/":
             try:
-                body = (STATIC / "index.html").read_text(encoding="utf-8").replace("__HOME_GALLERY_MODE__", "home").encode("utf-8")
+                body = (STATIC / "index.html").read_text(encoding="utf-8")
+                body = body.replace("__HOME_GALLERY_MODE__", "home")
+                body = body.replace("__HOME_GALLERY_LOGOUT_CONTROL__", logout_control).encode("utf-8")
                 return self._send(200, body, "text/html; charset=utf-8")
             except OSError:
                 return self._send(500, b"Page is missing", "text/plain; charset=utf-8")
         if path in ("/photos", "/weather"):
             try:
                 mode = "photos" if path == "/photos" else "weather"
-                body = (STATIC / "index.html").read_text(encoding="utf-8").replace("__HOME_GALLERY_MODE__", mode).encode("utf-8")
+                body = (STATIC / "index.html").read_text(encoding="utf-8")
+                body = body.replace("__HOME_GALLERY_MODE__", mode)
+                body = body.replace("__HOME_GALLERY_LOGOUT_CONTROL__", logout_control).encode("utf-8")
                 return self._send(200, body, "text/html; charset=utf-8")
             except OSError:
                 return self._send(500, b"Page is missing", "text/plain; charset=utf-8")
         if path == "/settings":
             try:
                 page = (STATIC / "settings.html").read_text(encoding="utf-8")
-                auth_controls = (
-                    '<form class="auth-controls" method="post" action="/auth/logout">'
-                    '<button class="secondary-button" type="submit">Sign out</button></form>'
-                    if AUTH_MODE in ("oidc", "dsm") else ""
-                )
-                body = page.replace("__HOME_GALLERY_AUTH_CONTROLS__", auth_controls).encode("utf-8")
+                body = page.replace("__HOME_GALLERY_LOGOUT_CONTROL__", logout_control).encode("utf-8")
                 return self._send(200, body, "text/html; charset=utf-8")
             except OSError:
                 return self._send(500, b"Settings page is missing", "text/plain; charset=utf-8")
@@ -2448,7 +2499,7 @@ class Handler(BaseHTTPRequestHandler):
                                       "application/json; charset=utf-8")
             try:
                 items = self.photos.album_items(self.profile_id)
-                chosen_index = random.randrange(len(items)) if requested_index is None else requested_index % len(items)
+                chosen_index = secrets.randbelow(len(items)) if requested_index is None else requested_index % len(items)
                 chosen = items[chosen_index]
                 selected_source = self.photos.selected_source(self.profile_id)
                 public_items = [{
@@ -2759,8 +2810,7 @@ def run_server():
     validate_auth_configuration()
     logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(message)s")
     DATA.mkdir(parents=True, exist_ok=True, mode=0o700)
-    default_bind_address = "127.0.0.1" if AUTH_MODE == "dsm" else "0.0.0.0"
-    bind_address = os.getenv("HOME_GALLERY_BIND_ADDRESS", default_bind_address)
+    bind_address = os.getenv("HOME_GALLERY_BIND_ADDRESS", "127.0.0.1")
     LOG.info("Starting Home Gallery on %s:%s", bind_address, PORT)
     try:
         ThreadingHTTPServer((bind_address, PORT), Handler).serve_forever()

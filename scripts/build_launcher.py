@@ -307,6 +307,13 @@ def add_tree_to_directory(source: Path, target: Path) -> None:
             destination.chmod(path.stat().st_mode & 0o777)
 
 
+def extract_required(archive, name):
+    extracted = archive.extractfile(name)
+    if extracted is None:
+        raise ValueError(f"SPK is missing required entry: {name}")
+    return extracted
+
+
 def validate(package_path: Path, expected_version: str) -> None:
     with tarfile.open(package_path, "r:") as spk:
         members = {member.name: member for member in spk.getmembers()}
@@ -325,8 +332,7 @@ def validate(package_path: Path, expected_version: str) -> None:
         if missing:
             raise ValueError(f"SPK is missing required entries: {', '.join(sorted(missing))}")
 
-        info = spk.extractfile("INFO")
-        assert info is not None
+        info = extract_required(spk, "INFO")
         info_text = info.read().decode()
         if 'thirdparty=' in info_text:
             raise ValueError("INFO must not include the legacy thirdparty field")
@@ -339,20 +345,17 @@ def validate(package_path: Path, expected_version: str) -> None:
             if field not in info_text:
                 raise ValueError(f"INFO is missing {field}")
 
-        license_file = spk.extractfile("LICENSE")
-        assert license_file is not None
+        license_file = extract_required(spk, "LICENSE")
         license_text = license_file.read().decode()
         if "Apache License" not in license_text or "Version 2.0" not in license_text:
             raise ValueError("SPK LICENSE must contain the Apache License, Version 2.0")
 
-        privilege_file = spk.extractfile("conf/privilege")
-        assert privilege_file is not None
+        privilege_file = extract_required(spk, "conf/privilege")
         privilege_config = json.loads(privilege_file.read())
         if privilege_config.get("defaults", {}).get("run-as") != "package":
             raise ValueError("SPK must declare defaults.run-as as package")
 
-        inner_file = spk.extractfile("package.tgz")
-        assert inner_file is not None
+        inner_file = extract_required(spk, "package.tgz")
         inner_bytes = inner_file.read()
         with tarfile.open(fileobj=io.BytesIO(inner_bytes), mode="r:gz") as payload:
             payload_names = {member.name for member in payload.getmembers()}
@@ -361,8 +364,7 @@ def validate(package_path: Path, expected_version: str) -> None:
             if not any(name.startswith("ui/images/icon_") for name in payload_names):
                 raise ValueError("package.tgz does not contain DSM menu icons")
 
-        icon = spk.extractfile("PACKAGE_ICON_256.PNG")
-        assert icon is not None
+        icon = extract_required(spk, "PACKAGE_ICON_256.PNG")
         if not icon.read().startswith(b"\x89PNG\r\n\x1a\n"):
             raise ValueError("PACKAGE_ICON_256.PNG is not a PNG")
 
