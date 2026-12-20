@@ -24,6 +24,18 @@ the maximum extent permitted by law. Support is available at
 This notice does not exclude or limit any liability or rights that cannot legally
 be excluded or limited.
 
+## Distribution target
+
+The intended NAS package distribution target is [SynoCommunity](https://synocommunity.com/),
+not the official Synology Package Center certification program. SynoCommunity
+requires a package recipe and review in its [`spksrc`](https://github.com/SynoCommunity/spksrc)
+repository; the custom SPK builder in this repository remains useful for local
+validation and GitHub release artifacts but is not itself a SynoCommunity
+package submission.
+
+See [SynoCommunity target](docs/synocommunity-target.md) for the migration gaps
+and submission plan.
+
 ## Current shape
 
 - The `/settings` page configures weather/slideshow options and lets you search for and select a city. Docker mode lists personal and privately shared albums for its configured Synology account; the native DSM package lets each signed-in user browse their accessible directories or choose an album. Settings, selected photo source, and saved tablet location are stored server-side under `data/devices/`, separately for each browser profile.

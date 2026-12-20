@@ -1,6 +1,8 @@
 # Home Gallery Native SPK Release Notes
 
-These notes are the release-note source for the Package Center submission.
+These are release notes for the GitHub SPK artifact. They are not a submission
+to the official Synology Package Center; the active distribution target is
+SynoCommunity.
 The first public package version is `0.1.0`.
 
 ## 0.1.0 - 2026-12-20
@@ -22,8 +24,8 @@ registration, and install, upgrade, rollback, and uninstall lifecycle hooks.
 
 The rebuilt `0.1.0` artifact passed SPK metadata validation and the native
 lifecycle simulation. The repository's unit tests, Python compile checks, and
-shell syntax checks and Bandit security scan also pass. The commands are in the [Package Center listing
-packet](synology-package-center-listing.md) and qualification matrix.
+shell syntax checks and Bandit security scan also pass. The commands are in the
+native user manual and qualification matrix.
 
 ClamAV 1.4.7 scanned the exact published SPK on 2026-12-20 from 12:44:50 to
 12:45:00. It scanned 1 file, found 0 infected files, and reported 3,628,218
