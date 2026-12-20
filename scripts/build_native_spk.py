@@ -51,7 +51,7 @@ def build(version: str, arch: str, binary_dir: Path, output_dir: Path) -> Path:
             'package="homegallery"',
             f'version="{version}"',
             'displayname="Home Gallery"',
-            'description="Photo slideshow dashboard for Synology Photos."',
+            'description="Photo slideshow dashboard for Synology Photos with embedded weather and news of the day."',
             'maintainer="itdove"',
             f'arch="{arch}"',
             'os_min_ver="7.0-40000"',

@@ -42,6 +42,10 @@ mkdir -p "$pkgvar"
 
 case "${SYNOPKG_PKG_STATUS:-INSTALL}" in
     INSTALL)
+        # A reinstall may preserve package data from an older prototype. The
+        # installer writes a complete configuration below, so discard only the
+        # obsolete package settings before the bundled app loads them.
+        rm -f "$config_file"
         gallery_authority="${wizard_home_gallery_url#https://}"
         gallery_host="${gallery_authority%%:*}"
         [ -n "$gallery_host" ] || fail "Could not determine the Home Gallery hostname."
