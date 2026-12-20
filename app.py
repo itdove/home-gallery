@@ -2433,8 +2433,8 @@ def write_package_configuration():
         or launch_parts.fragment
     ):
         raise RuntimeError("Enter a valid HTTPS Home Gallery URL for the DSM shortcut")
-    if os.getenv("HOME_GALLERY_BIND_ADDRESS", "127.0.0.1") not in ("127.0.0.1", "0.0.0.0"):
-        raise RuntimeError("The Home Gallery bind address must be 127.0.0.1 or 0.0.0.0")
+    if os.getenv("HOME_GALLERY_BIND_ADDRESS", "127.0.0.1") != "127.0.0.1":
+        raise RuntimeError("The native Home Gallery package must bind to 127.0.0.1")
     if not 1024 <= PORT <= 65535:
         raise RuntimeError("The Home Gallery port must be between 1024 and 65535")
 
@@ -2500,9 +2500,19 @@ def run_server():
     validate_auth_configuration()
     logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(message)s")
     DATA.mkdir(parents=True, exist_ok=True, mode=0o700)
-    bind_address = os.getenv("HOME_GALLERY_BIND_ADDRESS", "0.0.0.0")
+    default_bind_address = "127.0.0.1" if AUTH_MODE == "dsm" else "0.0.0.0"
+    bind_address = os.getenv("HOME_GALLERY_BIND_ADDRESS", default_bind_address)
     LOG.info("Starting Home Gallery on %s:%s", bind_address, PORT)
-    ThreadingHTTPServer((bind_address, PORT), Handler).serve_forever()
+    try:
+        ThreadingHTTPServer((bind_address, PORT), Handler).serve_forever()
+    except OSError as exc:
+        LOG.error(
+            "Could not bind Home Gallery to %s:%s; the port may already be in use: %s",
+            bind_address,
+            PORT,
+            exc,
+        )
+        raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

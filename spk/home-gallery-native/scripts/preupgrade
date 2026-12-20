@@ -1,2 +1,13 @@
 #!/bin/sh
-exit 0
+set -eu
+
+script_dir=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
+. "$script_dir/port-check"
+
+pkgvar="${SYNOPKG_PKGVAR:-/var/packages/homegallery/var}"
+config_file="${pkgvar}/config.json"
+port="${wizard_port:-}"
+if [ -z "$port" ]; then
+    port="$(read_config_port "$config_file")"
+fi
+port_conflict_check "${port:-3081}"

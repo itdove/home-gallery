@@ -20,7 +20,7 @@ It writes `dist/homegallery-1.2.3-x86_64.spk`. A normal Linux-host PyInstaller b
 
 The native package uses the current DSM user's authenticated session for Synology Photos and File Station API requests. Users sign in to DSM, then open Home Gallery from the DSM desktop shortcut. Home Gallery does not store a shared Photos username/password; DSM applies that user's own permissions. Before testing, enable **Synology Photos** and **File Station** for each intended DSM user under **Control Panel → User & Group → Applications**, and grant read/list access to the relevant folders. On first use, the slideshow defaults to that user's **Personal Photos** root (Synology Photos folder ID `0`), including its subdirectories. In `/settings`, the user can choose an accessible album or browse File Station shared folders. The File Station browser shows directories and browser-native AVIF, BMP, GIF, JPEG, PNG, and WebP files; choosing a File Station folder displays those original files recursively without Synology Photos thumbnail conversion. DSM permissions still control which folders can be listed and downloaded.
 
-The installer detects DSM's configured HTTPS port and configures the Photos API at `https://<DSM hostname>:<DSM HTTPS port>/webapi`. API requests use HTTPS with certificate verification enabled, and the NAS must be able to resolve and reach that DSM hostname. The browser-facing reverse-proxy hostname must be the same hostname used for DSM sign-in so DSM sends the session cookie to Home Gallery.
+The installer detects DSM's configured HTTPS port and configures the Photos API at `https://<DSM hostname>:<DSM HTTPS port>/webapi`. API requests use HTTPS with certificate verification enabled, and the NAS must be able to resolve and reach that DSM hostname. The browser-facing reverse-proxy hostname must be the same hostname used for DSM sign-in so DSM sends the session cookie to Home Gallery. The native listener defaults to TCP port `3081` and can be changed in the install or upgrade wizard; it always binds to `127.0.0.1`.
 
 You must create a **manual DSM Login Portal reverse-proxy rule** before opening Home Gallery. The browser-facing URL must use the **same hostname as DSM** and an explicit HTTPS port. A different FQDN cannot receive DSM's hostname-scoped session cookie in the current authentication design.
 
@@ -31,18 +31,18 @@ For example:
 | DSM browser URL | `https://nas.example.net:5001` |
 | Home Gallery browser URL | `https://nas.example.net:7443` (example only; an explicit port is required) |
 | Internal Photos API URL | `https://nas.example.net:5001/webapi` |
-| Local native listener | `127.0.0.1:3081` |
+| Local native listener | `127.0.0.1:<selected port>` (default `3081`) |
 
 The package does **not** create the reverse-proxy rule. Create it before installing or opening Home Gallery:
 
 1. Open **Control Panel → Login Portal → Advanced → Reverse Proxy** and click **Create**.
 2. Give the rule a description such as `Home Gallery`.
 3. For the **source**, choose `HTTPS`, enter the **same DSM FQDN** (for example `nas.home.itdove.com`), and choose an unused HTTPS port (for example `7443`). Do not use a different FQDN because DSM's session cookie is hostname-scoped.
-4. For the **destination**, choose `HTTP`, enter `127.0.0.1` (or `localhost`), and enter port `3081`. Use the root path `/`.
+4. For the **destination**, choose `HTTP`, enter `127.0.0.1` (or `localhost`), and enter the local listener port selected in the SPK wizard (default `3081`). Use the root path `/`.
 5. Save the rule and ensure the reverse proxy forwards the incoming `Cookie` header unchanged.
 6. Open the resulting URL, for example `https://nas.home.itdove.com:7443`, and enter that exact URL in the SPK installer.
 
-Keep the native listener bound to `127.0.0.1`; port `3081` is NAS-local and is not a public endpoint.
+Keep the native listener bound to `127.0.0.1`; the selected port is NAS-local and is not a public endpoint. Following [DSM's package port-resource guidance](https://help.synology.com/developer-guide/resource_acquisition/port_config.html), the SPK declares the listener through `conf/resource`'s `port-config` worker with `port_forward="no"`. The package updates that protocol file when the wizard port changes, so DSM's package metadata stays aligned with the service.
 
 ### Assign the HTTPS certificate
 
@@ -84,6 +84,6 @@ Stopping or uninstalling the native package does not stop or remove the Docker d
 - DSM cookie forwarding, HTTPS API access, and Synology Photos token behavior must be confirmed on the target DSM/Photos version before relying on per-user access.
 - The package adds a DSM desktop shortcut, not a native DSM app window. Its `allUsers` setting makes the shortcut visible to all DSM users; this does not provide a per-user Home Gallery permission toggle. Per-user photo access is enforced by Synology Photos using the signed-in DSM session.
 - DSM's **Control Panel → Login Portal → Applications** list is separate from package desktop shortcuts. Configure the Gallery endpoint under **Login Portal → Advanced → Reverse Proxy**; the package does not register a DSM Web Service alias.
-- The listener is fixed at `127.0.0.1:3081`. If another local service already uses that port, the package will not start; stop or reconfigure the conflicting service before starting Home Gallery. It never falls back to an externally reachable address or silently selects another port.
+- The listener is loopback-only at `127.0.0.1` and defaults to port `3081`. The installer and upgrade scripts reject a selected port reported as occupied by DSM's `servicetool` or by a listening local service, including Docker. If a race occurs after the check, startup fails with a bind error in the package log; it never falls back to an externally reachable address or silently selects another port. Docker Compose defaults to host port `3080`, so the two deployments can run side by side without changes. If Docker has been configured to use the selected native port, stop or reconfigure Docker first.
 - The reverse-proxy hostname must match the DSM hostname, resolve to the NAS, and have a trusted DSM certificate; do not bypass TLS verification.
 - Synology Photos and File Station APIs, including original-file downloads, should be tested on the target DSM version before relying on them. File Station browsing is limited to DSM shared folders, not an unrestricted filesystem-root browser; DSM permissions and File Station download restrictions apply.
