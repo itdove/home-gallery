@@ -60,7 +60,7 @@ def build(version: str, arch: str, binary_dir: Path, output_dir: Path) -> Path:
             'package="homegallery"',
             f'version="{version}"',
             'displayname="Home Gallery"',
-            'description="Photo slideshow dashboard for Synology Photos with embedded weather and news of the day."',
+            'description="Photo slideshow dashboard. Convenience application, not a security product or backup solution; no guarantee against data loss or system failure. Maintain current NAS backups."',
             'maintainer="itdove"',
             f'maintainer_url="{PROJECT_URL}"',
             f'support_url="{SUPPORT_URL}"',
@@ -162,7 +162,7 @@ def validate(package_path: Path, expected_version: str, arch: str) -> None:
         for field in (
             f'version="{expected_version}"',
             'displayname="Home Gallery"',
-            'description="Photo slideshow dashboard for Synology Photos with embedded weather and news of the day."',
+            'description="Photo slideshow dashboard. Convenience application, not a security product or backup solution; no guarantee against data loss or system failure. Maintain current NAS backups."',
             'maintainer="itdove"',
             f'maintainer_url="{PROJECT_URL}"',
             f'support_url="{SUPPORT_URL}"',

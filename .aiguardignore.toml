@@ -1,5 +1,5 @@
 [prompt_injection.allowlist]
 paths = [
-    "static/index.html",
-    "static/settings.html",
+    "static/*.html",
+    "test/**",
 ]

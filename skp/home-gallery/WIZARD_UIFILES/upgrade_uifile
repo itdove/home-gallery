@@ -4,7 +4,7 @@
     "items": [
       {
         "type": "textfield",
-        "desc": "Optional: change the HTTPS address or local listener port of the Home Gallery reverse proxy. Use the same DSM FQDN with an explicit HTTPS port, for example https://nas.example.net:7443. The installer does not create the proxy rule; configure Control Panel > Login Portal > Advanced > Reverse Proxy from that HTTPS source to HTTP 127.0.0.1 and the local port below. Keep a trusted certificate assigned under Control Panel > Security > Certificate > Settings. If a field is left blank, its previous value is retained unchanged.",
+        "desc": "Optional: change the HTTPS address or local listener port of the Home Gallery reverse proxy. Use the same DSM FQDN with an explicit HTTPS port, for example https://nas.example.net:7443. The installer does not create the proxy rule; configure Control Panel > Login Portal > Advanced > Reverse Proxy from that HTTPS source to HTTP 127.0.0.1 and the local port below. Keep a trusted certificate assigned under Control Panel > Security > Certificate > Settings. If a field is left blank, its previous value is retained unchanged. Home Gallery is a convenience application, not a security product or backup solution, and does not guarantee against data loss or system failure. Review the user manual and Apache License; maintain current NAS backups.",
         "subitems": [
           {
             "key": "wizard_home_gallery_url",
