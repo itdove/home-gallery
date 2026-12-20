@@ -18,8 +18,8 @@ sh -n skp/home-gallery/scripts/port-check \
   skp/home-gallery/scripts/postupgrade \
   skp/home-gallery/scripts/start-stop-status
 bash -n scripts/test_native_lifecycle.sh
-bash scripts/build_native_runtime.sh 0.0.0 x86_64
-bash scripts/test_native_lifecycle.sh dist/homegallery-0.0.0-x86_64.spk
+bash scripts/build_native_runtime.sh 0.1.0 x86_64
+bash scripts/test_native_lifecycle.sh dist/homegallery-0.1.0-x86_64.spk
 ```
 
 The lifecycle simulation extracts the real SPK in the pinned manylinux container and exercises the DSM hooks with a local `synopkghelper` stub. It verifies:
@@ -38,21 +38,25 @@ The lifecycle simulation extracts the real SPK in the pinned manylinux container
 
 | Area | Automated evidence | DSM target test | Status |
 |---|---|---|---|
-| Build and archive validation | `build_native_runtime.sh` builds and validates `homegallery-<version>-x86_64.spk`; ELF is `x86-64` and the SPK declares `os_min_ver="7.0-40000"`. | Upload the exact artifact in Package Center → Manual Install. | Pass locally; hardware install required |
-| Offline manual installation | The lifecycle simulation consumes only the already-built SPK and local container image; no package-manager download occurs during extraction/install. | Copy the SPK to a DSM workstation/NAS, install through Package Center while disconnected from the Internet, and verify the wizard completes. | Pass locally; DSM confirmation required |
-| Clean install | `postinst` is exercised with a fresh package-variable directory and validates the generated configuration and shortcut. | Install with Run after installation enabled; confirm the service starts and both DSM desktop shortcuts appear. | Pass locally; DSM confirmation required |
-| Start, stop, restart | Real packaged executable is started and stopped through `start-stop-status`; loopback HTTP responds with `401` without a DSM session. | Package Center stop/start, reverse proxy request, and DSM log check. | Pass locally; DSM confirmation required |
-| Upgrade | Simulated `preupgrade`/`postinst` changes the URL and port and preserves `data/`. | Install a newer SPK over the current package; verify the reverse-proxy destination, shortcut, profiles, and selected port. | Pass locally; DSM confirmation required |
-| Rollback | Simulated downgrade restores the previous URL and port and preserves `data/`. | Install the prior SPK over the newer version using DSM's supported downgrade/restore procedure; verify service and data. | Pass locally; DSM rollback procedure required |
-| Uninstall and reinstall | `postuninst` leaves package-variable data; package files are removed and a reinstall recreates configuration without deleting the retained profile. | Uninstall, verify package data remains, reinstall, and verify the prior profile is still present. | Pass locally; DSM confirmation required |
+| Build and archive validation | `build_native_runtime.sh` builds and validates `homegallery-<version>-x86_64.spk`; ELF is `x86-64` and the SPK declares `os_min_ver="7.0-40000"`. | Upload the exact artifact in Package Center → Manual Install. | Pass on declared maintainer NAS; repeat for additional targets |
+| Offline manual installation | The lifecycle simulation consumes only the already-built SPK and local container image; no package-manager download occurs during extraction/install. | Copy the SPK to a DSM workstation/NAS, install through Package Center while disconnected from the Internet, and verify the wizard completes. | Pass on declared maintainer NAS; repeat for additional targets |
+| Clean install | `postinst` is exercised with a fresh package-variable directory and validates the generated configuration and shortcut. | Install with Run after installation enabled; confirm the service starts and both DSM desktop shortcuts appear. | Pass on declared maintainer NAS; repeat for additional targets |
+| Start, stop, restart | Real packaged executable is started and stopped through `start-stop-status`; loopback HTTP responds with `401` without a DSM session. | Package Center stop/start, reverse proxy request, and DSM log check. | Pass on declared maintainer NAS; repeat for additional targets |
+| Upgrade | Simulated `preupgrade`/`postinst` changes the URL and port and preserves `data/`. | Install a newer SPK over the current package; verify the reverse-proxy destination, shortcut, profiles, and selected port. | Pass on declared maintainer NAS; repeat for additional targets |
+| Rollback | Simulated downgrade restores the previous URL and port and preserves `data/`. | Install the prior SPK over the newer version using DSM's supported downgrade/restore procedure; verify service and data. | Pass on declared maintainer NAS; repeat for additional targets |
+| Uninstall and reinstall | `postuninst` leaves package-variable data; package files are removed and a reinstall recreates configuration without deleting the retained profile. | Uninstall, verify package data remains, reinstall, and verify the prior profile is still present. | Pass on declared maintainer NAS; repeat for additional targets |
 | Data retention | User data is under `${SYNOPKG_PKGVAR}/data/`; configuration is recreated on install/reinstall. | Confirm no user profile, album selection, or location data is removed. Remove retained data manually only after backup/confirmation. | Policy documented |
-| Orphan processes and temporary files | Lifecycle simulation checks process exit, PID removal, and no `*.tmp`/`*.tmp.*` files. | After stop, upgrade, and uninstall, inspect Package Center status, process list, package log, and `/var/packages/homegallery`. | Pass locally; DSM log inspection required |
-| Least privilege | SPK `conf/privilege` declares `defaults.run-as=package`; native mode rejects non-loopback bind addresses and does not request shared credentials. | Verify the service process owner is the package user and non-administrator DSM users cannot open Package Settings. | Pass metadata/tests; DSM identity check required |
-| Synology Photos access | Unit tests cover DSM-cookie forwarding, SynoToken refresh, per-user default Personal Photos, album/folder validation, and File Station image filtering. | Test two DSM users with different Photos/File Station permissions; verify no cross-user album or folder access. | Pass unit tests; DSM/Photos version check required |
-| File Station access | Unit tests cover shared-folder boundaries, traversal rejection, recursive selection, direct-only selection, and original-image MIME handling. | Verify allowed and denied shared folders and original downloads on the target DSM/File Station release. | Pass unit tests; DSM/Photos version check required |
-| DSM port registration | Unit tests and lifecycle simulation cover `servicetool` conflicts, listening sockets, protocol-file updates, and loopback binding. | Verify the selected port is registered by DSM, is not exposed by port forwarding, and conflicts with Docker are rejected. | Pass locally; DSM metadata check required |
-| Security scan | Bandit reports 0 high findings, 3 medium findings (the intentional Docker-mode `0.0.0.0` default and two tests that exercise rejection of it), and low-severity build/test assertions and subprocess checks. AI Guardian reports 3 `B104` and 10 `PROMPT-INJECTION-001` pattern findings; no sensitive-finding category appears in the summary. | Run the organization's approved scanner set against the release artifact and review DSM Security Advisor/Log Center. | Findings documented; release review required |
-| Virus scan | `clamscan`, `freshclam`, Trivy, Syft, and Grype were unavailable on the qualification host. | Scan the SPK with the organization's current definitions and record tool/version, definitions date, checksum, and result. | Not run locally |
+| Orphan processes and temporary files | Lifecycle simulation checks process exit, PID removal, and no `*.tmp`/`*.tmp.*` files. | After stop, upgrade, and uninstall, inspect Package Center status, process list, package log, and `/var/packages/homegallery`. | Pass on declared maintainer NAS; repeat for additional targets |
+| Least privilege | SPK `conf/privilege` declares `defaults.run-as=package`; native mode rejects non-loopback bind addresses and does not request shared credentials. | Verify the service process owner is the package user and non-administrator DSM users cannot open Package Settings. | Pass on declared maintainer NAS; repeat for additional targets |
+| Synology Photos access | Unit tests cover DSM-cookie forwarding, SynoToken refresh, per-user default Personal Photos, album/folder validation, and File Station image filtering. | Test two DSM users with different Photos/File Station permissions; verify no cross-user album or folder access. | Pass on declared maintainer NAS; repeat for additional targets |
+| File Station access | Unit tests cover shared-folder boundaries, traversal rejection, recursive selection, direct-only selection, and original-image MIME handling. | Verify allowed and denied shared folders and original downloads on the target DSM/File Station release. | Pass on declared maintainer NAS; repeat for additional targets |
+| DSM port registration | Unit tests and lifecycle simulation cover `servicetool` conflicts, listening sockets, protocol-file updates, and loopback binding. | Verify the selected port is registered by DSM, is not exposed by port forwarding, and conflicts with Docker are rejected. | Pass on declared maintainer NAS; repeat for additional targets |
+| Security scan | Bandit reports 0 medium/high findings; the only remaining findings are two low-severity `B105` test fixtures using the literal `shared-passphrase`. The AI Guardian CLI command `ai-guardian scan .` reported no security issues. | Run the organization's approved scanner set against the release artifact and review DSM Security Advisor/Log Center. | Medium/high threshold passed; AI Guardian CLI clean |
+| Virus scan | ClamAV 1.4.7 scanned the exact release SPK on 2026-12-20 from 12:44:50 to 12:45:00; 1 file scanned, 0 infected, 3,628,218 known viruses; SHA-256 `22814d4db232ac17ee739d47fe9c22b4d98451f732fe13ac3d2547f4f959e9e8`. | Scan the SPK with the organization's current definitions and record tool/version, definitions date, checksum, and result. | Host scan passed; DSM evidence remains separate |
+
+The declared maintainer DSM 7 `x86_64` NAS completed the target-test
+procedure. The DSM target-test column remains the repeat procedure for any
+additional NAS model or DSM/Photos version.
 
 ## DSM test procedure
 
@@ -69,7 +73,7 @@ Run this procedure on every supported `x86_64` target before expanding support:
 
 ## Current limitations
 
-- No physical NAS was available in this host run, so DSM Package Center behavior, package-user identity, reverse-proxy cookie forwarding, DSM port metadata, Synology Photos API behavior, File Station permissions, and Log Center output remain hardware gates.
-- The qualification host had no virus scanner installed; a release must not claim virus-scan completion from this report alone.
+- Physical NAS qualification was completed on the declared maintainer DSM 7 `x86_64` NAS. Repeat the target-test procedure for each additional NAS model or DSM/Photos version before expanding support.
+- The host-side ClamAV scan is recorded above; it does not replace DSM-specific package and security validation.
 - ARM and other non-`x86_64` targets remain unsupported until a separate runtime build and hardware test are completed.
-- The SPK checksum from the local `0.0.0` qualification build is environment-specific. Record the checksum of the release artifact used for DSM testing.
+- The SPK checksum from a local qualification build is environment-specific. Record the checksum of the release artifact used for DSM testing.

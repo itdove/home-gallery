@@ -1,8 +1,7 @@
 # Synology Package Center Listing
 
 This file is the source packet for the Home Gallery Package Center submission.
-The first public package version is `0.1.0`. The local host validation used
-`1.5.6` only as a test artifact; the `0.1.0` SPK has now been rebuilt and
+The first public package version is `0.1.0`, and its SPK has been rebuilt and
 validated. The submission support email is `support@itdove.com`; confirm that
 the mailbox is monitored before submitting. Do not submit a local `dist/` path
 or a GitHub Actions artifact URL:
@@ -22,7 +21,7 @@ Package Center needs a stable, publicly downloadable SPK URL.
 | Support URL | https://github.com/itdove/home-gallery/discussions |
 | Support email | `support@itdove.com` |
 | Package download | https://github.com/itdove/home-gallery/releases/download/v0.1.0/homegallery-0.1.0-x86_64.spk |
-| SHA-256 | `56d7e5af7fc70314e4c860222402fb0cd782aabd687a101f85c1eaaf1dbdcf55` |
+| SHA-256 | `22814d4db232ac17ee739d47fe9c22b4d98451f732fe13ac3d2547f4f959e9e8` |
 
 The support email must be a monitored mailbox. GitHub Discussions is a useful
 public support channel, but it does not replace the support email requested in
@@ -121,10 +120,9 @@ sha256sum "dist/homegallery-${PUBLISH_VERSION}-x86_64.spk"
 
 Record the exact command output, package checksum, build date, and test host in
 the release record. The validated `0.1.0` checksum is
-`56d7e5af7fc70314e4c860222402fb0cd782aabd687a101f85c1eaaf1dbdcf55`. The
-previous `1.5.6` host-validation checksum was test-only and is not the release
-checksum. The lifecycle simulation is strong host-side evidence, but it does
-not replace installation on a real DSM NAS.
+`22814d4db232ac17ee739d47fe9c22b4d98451f732fe13ac3d2547f4f959e9e8`. The
+lifecycle simulation is strong host-side evidence, but it does not replace
+installation on a real DSM NAS.
 
 ### Antivirus evidence
 
@@ -149,6 +147,11 @@ shared folder, run a custom/folder scan, and retain the clean-result report or
 screenshot. The scan result must identify the same SPK checksum submitted for
 review.
 
+The exact published SPK was scanned with ClamAV 1.4.7 on 2026-12-20 from
+12:44:50 to 12:45:00. The scan reported 1 file scanned, 0 infected files, and
+3,628,218 known viruses. Its SHA-256 was
+`22814d4db232ac17ee739d47fe9c22b4d98451f732fe13ac3d2547f4f959e9e8`.
+
 ## Submission checklist
 
 ### Prepared in this repository
@@ -162,10 +165,10 @@ review.
 
 ### Owner-only before submission
 
-- [ ] Reset the release command to `0.1.0` and create the matching `v0.1.0` Git
+- [x] Reset the release command to `0.1.0` and create the matching `v0.1.0` Git
   tag/release.
-- [ ] Build the release SPK and confirm the recorded `0.1.0` checksum above.
-- [ ] Confirm the SPK is publicly downloadable at the release URL.
+- [x] Build the release SPK and confirm the recorded `0.1.0` checksum above.
+- [x] Confirm the SPK is publicly downloadable at the release URL.
 - [x] `support@itdove.com` was tested from an independent mailbox, delivery and
   reply were confirmed, and the mailbox was verified on 2026-12-20.
 - [x] Install the exact SPK on the declared DSM/hardware target and complete
@@ -174,8 +177,12 @@ review.
 - [x] Antivirus Essential custom scan completed on 2026-12-20 at 11:48:58:
   1 file scanned, 0 infected files, with virus definitions updated at
   11:46:35. Retain the DSM scan-log screenshot with the release evidence.
-- [ ] Complete the Synology developer application and accept the Developer
-  Distribution Agreement and Package Center Terms of Service.
+- [x] ClamAV 1.4.7 scan completed on 2026-12-20 from 12:44:50 to 12:45:00:
+  1 file scanned, 0 infected files, 3,628,218 known viruses, matching the
+  published SPK checksum above.
+- [ ] Complete the [Synology developer application](https://www.synology.com/en-global/support/developer#apply)
+  and accept the [Package Center Developer Distribution Agreement](https://www.synology.com/en-global/company/legal/Pkg_Center_Dev_Distri_Agreement)
+  and [Package Center Terms](https://www.synology.com/en-global/company/legal/package_center).
 - [ ] Submit the package, listing text, screenshots, release notes, manual,
   download URL, project URL, and support contact through Synology's developer
   portal.
@@ -189,12 +196,12 @@ review.
 | Project URL | Maintainer | Ready | `https://github.com/itdove/home-gallery` |
 | Support URL | Maintainer | Ready | GitHub Discussions |
 | Support email | Maintainer | Verified | External delivery and reply confirmed on 2026-12-20 |
-| Download URL | Maintainer | Pending | Publish `v0.1.0` at the recorded GitHub release URL |
+| Download URL | Maintainer | Ready | Published `v0.1.0` at the recorded GitHub release URL |
 | Screenshot assets | Maintainer | Ready | `docs/assets/synology-package/` |
 | User manual | Maintainer | Ready | `docs/synology-native-user-manual.md` |
 | Release notes | Maintainer | Ready | `docs/synology-package-release-notes.md` |
 | Host qualification | Maintainer | Verified | Maintainer reports installation and qualification testing complete |
-| Antivirus scan | Maintainer | Verified | Antivirus Essential custom scan: 1 file scanned, 0 infected; definitions updated 2026-12-20 |
+| Antivirus scan | Maintainer | Verified | ClamAV 1.4.7: 1 file scanned, 0 infected; Antivirus Essential custom scan also recorded on 2026-12-20 |
 | Developer application | Maintainer | Pending | Complete Synology application and agreements |
 | Review submission | Maintainer | Pending | Submit after all owner-only fields are complete |
 
