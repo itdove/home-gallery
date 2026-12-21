@@ -38,9 +38,12 @@ class NativePackageMetadataTests(unittest.TestCase):
     def test_desktop_settings_shortcut_is_administrator_only(self):
         ui_config = json.loads(UI_CONFIG_PATH.read_text(encoding="utf-8"))
         settings = ui_config[".url"]["com.homegallery.native.settings"]
+        launcher = ui_config[".url"]["com.homegallery.native"]
 
         self.assertFalse(settings["allUsers"])
         self.assertTrue(settings["url"].endswith("/package-settings"))
+        self.assertEqual("images/homegallery-{0}.png", launcher["icon"])
+        self.assertEqual("images/homegallery-{0}.png", settings["icon"])
 
     def test_start_script_applies_root_owned_configuration_before_launch(self):
         script = START_STATUS_PATH.read_text(encoding="utf-8")
@@ -296,7 +299,7 @@ class NativePackageBindingTests(unittest.TestCase):
                     else:
                         os.environ[name] = value
 
-    def test_current_user_is_admin_requires_administrators_group(self):
+    def test_current_user_is_admin_parses_dsm_group_responses(self):
         app = self.app
         client = object.__new__(app.SynologyPhotos)
         client.auth_mode = "dsm"
@@ -305,22 +308,39 @@ class NativePackageBindingTests(unittest.TestCase):
         client._api = lambda *args, **kwargs: {"users": [{"name": "alice", "groups": ["administrators"]}]}
         self.assertTrue(client.current_user_is_admin())
 
-        client._api = lambda *args, **kwargs: {"users": [{"name": "alice", "groups": ["users"]}]}
+        client._api = lambda name, *args, **kwargs: (
+            {"users": []}
+            if name == "SYNO.Core.Group.Member"
+            else {"users": [{"name": "alice", "groups": ["users"]}]}
+        )
         self.assertFalse(client.current_user_is_admin())
 
-    def test_package_admin_guard_denies_non_admin_requests(self):
+        client._api = lambda *args, **kwargs: {
+            "users": [{"name": "alice", "is_admin": 1, "groups": [{"name": "users"}]}]
+        }
+        self.assertTrue(client.current_user_is_admin())
+
+    def test_package_settings_requires_dsm_session(self):
         app = self.app
         handler = object.__new__(app.Handler)
-        handler.photos = type("Photos", (), {"current_user_is_admin": lambda self: False})()
+        handler.photos = type("Photos", (), {"current_user": lambda self: {"username": "alice"}})()
         responses = []
         handler._send = lambda status, *args, **kwargs: responses.append(status)
         old_auth_mode = app.AUTH_MODE
         app.AUTH_MODE = "dsm"
         try:
+            self.assertTrue(handler._require_package_admin(api=True))
+        finally:
+            app.AUTH_MODE = old_auth_mode
+        self.assertEqual([], responses)
+
+        handler.photos = type("Photos", (), {"current_user": lambda self: (_ for _ in ()).throw(RuntimeError("no session"))})()
+        app.AUTH_MODE = "dsm"
+        try:
             self.assertFalse(handler._require_package_admin(api=True))
         finally:
             app.AUTH_MODE = old_auth_mode
-        self.assertEqual([403], responses)
+        self.assertEqual([401], responses)
 
 
 if __name__ == "__main__":
