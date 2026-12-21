@@ -280,6 +280,9 @@
           if (err) {
             if (String(err).indexOf('No album or directory selected') === 0) {
               sayPhoto('No album or directory selected. Go to Settings to choose one.');
+            } else if (String(err).indexOf('The selected source has no photos') === 0 ||
+                       String(err).indexOf('No browser-supported images') === 0) {
+              sayPhoto('No displayable photos were found in the selected source. Go to Settings to choose another source.');
             } else {
               sayPhoto('Photos unavailable: ' + String(err));
             }
